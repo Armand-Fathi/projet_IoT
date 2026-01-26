@@ -1,0 +1,80 @@
+function decodeUplink(input) {
+  var bytes = input.bytes;
+  var dataString = String.fromCharCode.apply(null, bytes);
+  var result = {
+    data: {},
+    warnings: [],
+    errors: []
+  };
+  
+  try {
+    if (dataString.includes('|')) {
+      var parts = dataString.split('|');
+      
+      if (parts.length === 2) {
+        // 格式1: MAC数据|时间
+        result.data.timestamp = "2025-01-20T" + formatTime(parts[1]);
+        var aps = parseAPData(parts[0]);
+        formatAPsToObject(result.data, aps);
+      } else if (parts.length === 3) {
+        // 格式2: 位置|MAC数据|时间
+        result.data.location = parts[0];
+        result.data.timestamp = "2025-01-20T" + formatTime(parts[2]);
+        var aps = parseAPData(parts[1]);
+        formatAPsToObject(result.data, aps);
+      }
+      
+      result.data.raw = dataString;
+    } else {
+      // 只有MAC数据
+      var aps = parseAPData(dataString);
+      formatAPsToObject(result.data, aps);
+      result.data.raw = dataString;
+    }
+    
+  } catch (e) {
+    result.errors = ["解码失败: " + e.message];
+    result.data.raw = dataString;
+  }
+  
+  return result;
+}
+
+// 将AP数组转换为对象格式 AP1_MAC, AP1_RSSI, AP2_MAC, AP2_RSSI
+function formatAPsToObject(resultObj, aps) {
+  for (var i = 0; i < aps.length; i++) {
+    resultObj["AP" + (i+1) + "_MAC"] = aps[i].mac;
+    resultObj["AP" + (i+1) + "_RSSI"] = aps[i].rssi;
+  }
+}
+
+// 解析AP数据
+function parseAPData(apString) {
+  var aps = [];
+  var apParts = apString.split(';');
+  
+  for (var i = 0; i < apParts.length; i++) {
+    var macRssi = apParts[i].split(',');
+    if (macRssi.length >= 2) {
+      var mac = macRssi[0];
+      if (mac.length === 12) {
+        mac = mac.match(/.{1,2}/g).join(':');
+      }
+      
+      aps.push({
+        mac: mac,
+        rssi: parseInt(macRssi[1])
+      });
+    }
+  }
+  
+  return aps;
+}
+
+// 格式化时间 HHMMSS -> HH:MM:SS
+function formatTime(timeStr) {
+  if (timeStr.length === 6) {
+    return timeStr.substr(0, 2) + ':' + timeStr.substr(2, 2) + ':' + timeStr.substr(4, 2);
+  }
+  return timeStr;
+}

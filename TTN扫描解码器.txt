@@ -1,0 +1,97 @@
+// TTN Payload Formatter
+function decodeUplink(input) {
+  var bytes = input.bytes;
+  var data = {};
+  
+  // 将字节数组转换为字符串
+  var str = "";
+  for (var i = 0; i < bytes.length; i++) {
+    str += String.fromCharCode(bytes[i]);
+  }
+  
+  // 尝试解析RT格式
+  if (str.startsWith('RT|')) {
+    data.type = "realtime";
+    data.format = "RT";
+    
+    // 移除所有空格
+    str = str.replace(/\s/g, '');
+    var parts = str.split('|');
+    
+    if (parts.length >= 2) {
+      // 解析AP数据
+      var apPairs = parts[1].split(';');
+      var aps = [];
+      
+      for (var i = 0; i < apPairs.length; i++) {
+        var pair = apPairs[i];
+        if (pair && pair.length > 0) {
+          var apData = pair.split(',');
+          if (apData.length === 2) {
+            aps.push({
+              mac: apData[0],
+              rssi: parseInt(apData[1])
+            });
+          }
+        }
+      }
+      
+      data.aps = aps;
+      data.ap_count = aps.length;
+      
+      // 解析时间戳（如果存在）
+      if (parts.length >= 3) {
+        var timestampPart = parts[2];
+        // 检查是否是6位数字的时间戳（HHMMSS）
+        if (/^\d{6}$/.test(timestampPart)) {
+          data.timestamp = timestampPart;
+          // 格式化时间戳为可读格式
+          if (data.timestamp && data.timestamp.length === 6) {
+            data.time_formatted = data.timestamp.substring(0, 2) + ":" + 
+                                 data.timestamp.substring(2, 4) + ":" + 
+                                 data.timestamp.substring(4, 6);
+          }
+          
+          // 解析算法（如果有）
+          if (parts.length >= 4) {
+            data.method = parts[3];
+          } else {
+            data.method = "unknown";
+          }
+        } else {
+          // 可能没有时间戳，这个部分直接是算法
+          data.method = timestampPart;
+          data.timestamp = null;
+        }
+      } else {
+        data.timestamp = null;
+        data.method = "unknown";
+      }
+    }
+    
+    // 为了调试，保留原始数据的前50个字符
+    data.raw_preview = str.substring(0, 50) + (str.length > 50 ? "..." : "");
+    
+  } 
+  // 如果无法解析RT格式，保留原始字符串
+  else {
+    data.type = "unknown";
+    data.format = "unknown";
+    data.raw = str;
+  }
+  
+  // 添加元数据
+  data.byte_count = bytes.length;
+  
+  return {
+    data: data,
+    warnings: [],
+    errors: []
+  };
+}
+
+function encodeDownlink(input) {
+  return {
+    bytes: []
+  };
+}

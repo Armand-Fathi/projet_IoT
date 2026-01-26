@@ -1,0 +1,1538 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>基于 AP 精确坐标的 WiFi 定位系统</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        body {
+            font-family: 'Microsoft YaHei', 'Segoe UI', Tahoma, sans-serif;
+            background-color: #f8f9fa;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin-top: 20px;
+        }
+
+        .card {
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            margin-bottom: 20px;
+            border: none;
+        }
+
+        .card-header {
+            border-radius: 10px 10px 0 0 !important;
+            font-weight: 600;
+        }
+
+        #map {
+            height: 600px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+
+        .result-box {
+            background-color: #f8f9fa;
+            border-radius: 8px;
+            padding: 15px;
+            margin-top: 15px;
+        }
+
+        .confidence-bar {
+            height: 10px;
+            background-color: #e9ecef;
+            border-radius: 5px;
+            margin-top: 5px;
+            overflow: hidden;
+        }
+
+        .confidence-fill {
+            height: 100%;
+            border-radius: 5px;
+            transition: width 0.5s ease-in-out;
+        }
+
+        .ap-badge {
+            background-color: #e9ecef;
+            color: #495057;
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 0.85em;
+            margin-right: 5px;
+            margin-bottom: 5px;
+            display: inline-block;
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 20px;
+        }
+
+        .loading.show {
+            display: block;
+        }
+
+        .spinner {
+            border: 4px solid rgba(0, 123, 255, 0.1);
+            border-left-color: #007bff;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 15px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .legend {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background-color: white;
+            padding: 10px 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+            z-index: 1000;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 5px;
+        }
+
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            margin-right: 10px;
+        }
+
+        .ap-table {
+            font-size: 0.9em;
+        }
+
+        .ap-table td, .ap-table th {
+            padding: 8px;
+            vertical-align: middle;
+        }
+
+        /* 实时定位样式 */
+        .realtime-device-marker {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 14px;
+            border: 3px solid white;
+            box-shadow: 0 0 10px rgba(0,0,0,0.3);
+        }
+
+        .realtime-trajectory {
+            stroke-width: 3;
+            opacity: 0.7;
+        }
+
+        .ws-status {
+            font-weight: bold;
+        }
+
+        .ws-connected {
+            color: #28a745;
+        }
+
+        .ws-disconnected {
+            color: #dc3545;
+        }
+
+        .realtime-info-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .realtime-controls {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+        }
+
+        /* 选项卡样式 */
+        .nav-tabs .nav-link {
+            border-radius: 10px 10px 0 0;
+            font-weight: 500;
+        }
+
+        .nav-tabs .nav-link.active {
+            background-color: #f8f9fa;
+            border-bottom-color: #f8f9fa;
+        }
+
+        .tab-content {
+            background-color: #f8f9fa;
+            border-radius: 0 0 10px 10px;
+            padding: 20px;
+            border: 1px solid #dee2e6;
+            border-top: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="text-center mb-4">
+            <h1 class="display-5"><i class="fas fa-satellite-dish"></i> WiFi 定位系统</h1>
+            <p class="lead">基于 AP 精确坐标的实时与手动定位系统</p>
+        </div>
+
+        <div class="row mb-4">
+            <div class="col-md-3">
+                <div class="card text-white bg-primary">
+                    <div class="card-body">
+                        <h5 class="card-title"><i class="fas fa-wifi"></i> AP 数量</h5>
+                        <p class="card-text display-6" id="ap-count">0</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-white bg-success">
+                    <div class="card-body">
+                        <h5 class="card-title"><i class="fas fa-mobile-alt"></i> 活跃设备</h5>
+                        <p class="card-text display-6" id="active-devices">0</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-white bg-info">
+                    <div class="card-body">
+                        <h5 class="card-title"><i class="fas fa-link"></i> WebSocket 状态</h5>
+                        <p class="card-text" id="ws-status">🔴 已断开</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-white bg-warning">
+                    <div class="card-body">
+                        <h5 class="card-title"><i class="fas fa-history"></i> 轨迹点数</h5>
+                        <p class="card-text display-6" id="trajectory-count">0</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <ul class="nav nav-tabs" id="mainTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="manual-tab" data-bs-toggle="tab" data-bs-target="#manual" type="button" role="tab">
+                    <i class="fas fa-map-marker-alt"></i> 手动定位
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="realtime-tab" data-bs-toggle="tab" data-bs-target="#realtime" type="button" role="tab">
+                    <i class="fas fa-satellite"></i> 实时监控
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="database-tab" data-bs-toggle="tab" data-bs-target="#database" type="button" role="tab">
+                    <i class="fas fa-database"></i> 数据库
+                </button>
+            </li>
+        </ul>
+
+        <div class="tab-content" id="mainTabsContent">
+            <div class="tab-pane fade show active" id="manual" role="tabpanel">
+                <div class="row">
+                    <div class="col-md-5">
+                        <div class="card">
+                            <div class="card-header bg-primary text-white">
+                                <h5 class="mb-0"><i class="fas fa-mobile-alt"></i> 设备定位输入</h5>
+                            </div>
+                            <div class="card-body">
+                                <p>输入设备扫描到的 AP 列表 (MAC 地址和 RSSI)，系统将估算当前位置。</p>
+
+                                <div class="mb-3">
+                                    <label class="form-label">AP 扫描数据 (JSON 格式):</label>
+                                    <textarea id="ap-scan-input" class="form-control" rows="8" placeholder='{
+  "00:F6:63:AC:D6:32": -57,
+  "00:F6:63:AC:D6:31": -55,
+  "00:F6:63:C7:2A:71": -60
+}'></textarea>
+                                    <small class="form-text text-muted">
+                                        格式: {"MAC地址": RSSI值, ...}。RSSI 必须为负数，例如: -57。
+                                    </small>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label">定位算法:</label>
+                                    <select id="locate-method" class="form-select">
+                                        <option value="weighted">加权质心算法 (Weighted Centroid)</option>
+                                        <option value="trilateration">三边测量算法 (Trilateration)</option>
+                                    </select>
+                                </div>
+
+                                <div class="d-grid gap-2">
+                                    <button id="locate-device-btn" class="btn btn-success btn-lg">
+                                        <i class="fas fa-map-marker-alt"></i> 开始定位
+                                    </button>
+                                    <button id="load-test-data" class="btn btn-outline-primary">
+                                        <i class="fas fa-vial"></i> 加载测试数据
+                                    </button>
+                                </div>
+
+                                <div class="loading" id="loading">
+                                    <div class="spinner"></div>
+                                    <p>正在计算位置...</p>
+                                </div>
+
+                                <div id="device-location-result" class="mt-3"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-md-7">
+                        <div class="card">
+                            <div class="card-header bg-success text-white">
+                                <h5 class="mb-0"><i class="fas fa-map"></i> 定位地图</h5>
+                            </div>
+                            <div class="card-body p-0">
+                                <div id="map"></div>
+                                <div class="legend">
+                                    <div class="legend-item">
+                                        <div class="legend-color" style="background-color: #28a745;"></div>
+                                        <span>AP 位置</span>
+                                    </div>
+                                    <div class="legend-item">
+                                        <div class="legend-color" style="background-color: #dc3545;"></div>
+                                        <span>手动定位点</span>
+                                    </div>
+                                    <div class="legend-item">
+                                        <div class="legend-color" style="background-color: #007bff;"></div>
+                                        <span>手动轨迹</span>
+                                    </div>
+                                    <div class="legend-item">
+                                        <div class="legend-color" style="background-color: #ff6b6b;"></div>
+                                        <span>实时设备</span>
+                                    </div>
+                                    <div class="legend-item">
+                                        <div class="legend-color" style="background-color: #9d4edd;"></div>
+                                        <span>实时轨迹</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tab-pane fade" id="realtime" role="tabpanel">
+                <div class="row">
+                    <div class="col-md-8">
+                        <div class="card realtime-controls">
+                            <div class="card-header text-white">
+                                <h5 class="mb-0"><i class="fas fa-cogs"></i> 实时控制面板</h5>
+                            </div>
+                            <div class="card-body">
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <div class="mb-3">
+                                            <label class="form-label text-white">实时算法:</label>
+                                            <select id="realtime-method" class="form-select">
+                                                <option value="trilateration">三边测量法</option>
+                                                <option value="weighted">加权质心法</option>
+                                            </select>
+                                        </div>
+
+                                        <div class="mb-3">
+                                            <label class="form-label text-white">轨迹显示:</label>
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="show-realtime-trajectory" checked>
+                                                <label class="form-check-label text-white" for="show-realtime-trajectory">
+                                                    显示实时轨迹
+                                                </label>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="col-md-6">
+                                        <div class="d-grid gap-2">
+                                            <button id="clear-realtime-trajectory" class="btn btn-warning">
+                                                <i class="fas fa-trash"></i> 清除实时轨迹
+                                            </button>
+                                            <button id="toggle-all-trajectories" class="btn btn-info">
+                                                <i class="fas fa-eye"></i> 显示/隐藏所有轨迹
+                                            </button>
+                                            <button id="center-to-realtime" class="btn btn-success">
+                                                <i class="fas fa-crosshairs"></i> 聚焦实时设备
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card realtime-info-card">
+                            <div class="card-header text-white">
+                                <h5 class="mb-0"><i class="fas fa-info-circle"></i> 实时设备信息</h5>
+                            </div>
+                            <div class="card-body">
+                                <div id="realtime-device-info">
+                                    <p class="text-center text-white">等待数据中...</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-md-4">
+                        <div class="card">
+                            <div class="card-header bg-warning">
+                                <h5 class="mb-0"><i class="fas fa-list"></i> 活跃设备列表</h5>
+                            </div>
+                            <div class="card-body">
+                                <div id="active-devices-list" class="small">
+                                    <p class="text-muted">无活跃设备</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header bg-info text-white">
+                                <h5 class="mb-0"><i class="fas fa-chart-bar"></i> 实时统计</h5>
+                            </div>
+                            <div class="card-body">
+                                <div class="row">
+                                    <div class="col-6">
+                                        <p class="mb-1"><small>定位总次数:</small></p>
+                                        <h4 id="total-locations">0</h4>
+                                    </div>
+                                    <div class="col-6">
+                                        <p class="mb-1"><small>过去5分钟:</small></p>
+                                        <h4 id="recent-locations">0</h4>
+                                    </div>
+                                </div>
+                                <div class="mt-3">
+                                    <p class="mb-1"><small>平均置信度:</small></p>
+                                    <div class="progress">
+                                        <div id="avg-confidence-bar" class="progress-bar bg-success" style="width: 0%">0%</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tab-pane fade" id="database" role="tabpanel">
+                <div class="row">
+                    <div class="col-md-8">
+                        <div class="card">
+                            <div class="card-header bg-warning">
+                                <h5 class="mb-0"><i class="fas fa-list"></i> AP 列表</h5>
+                            </div>
+                            <div class="card-body">
+                                <div class="table-responsive">
+                                    <table class="table table-hover ap-table" id="ap-list-table">
+                                        <thead>
+                                            <tr>
+                                                <th>MAC 地址</th>
+                                                <th>纬度</th>
+                                                <th>经度</th>
+                                                <th>平均 RSSI</th>
+                                                <th>操作</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="ap-list-body">
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-md-4">
+                        <div class="card">
+                            <div class="card-header bg-info text-white">
+                                <h5 class="mb-0"><i class="fas fa-database"></i> 数据库信息</h5>
+                            </div>
+                            <div class="card-body">
+                                <p><strong>数据源:</strong> database_gps.xlsx</p>
+                                <p><strong>格式:</strong> MAC, RSSI, longitude, latitude</p>
+                                <p><strong>当前 AP 数量:</strong> <span id="db-ap-count">0</span></p>
+                                <button id="show-aps-btn" class="btn btn-sm btn-outline-primary">
+                                    <i class="fas fa-sync"></i> 刷新 AP 数据
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header bg-info text-white">
+                                <h5 class="mb-0"><i class="fas fa-bullseye"></i> 可视化控制</h5>
+                            </div>
+                            <div class="card-body">
+                                <div id="visualization-controls" class="mb-3" style="display: none;">
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="checkbox" id="show-aps" checked>
+                                        <label class="form-check-label" for="show-aps">显示 AP</label>
+                                    </div>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="checkbox" id="show-circles" checked>
+                                        <label class="form-check-label" for="show-circles">距离圆环</label>
+                                    </div>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="checkbox" id="show-device" checked>
+                                        <label class="form-check-label" for="show-device">设备位置</label>
+                                    </div>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="checkbox" id="show-intersection">
+                                        <label class="form-check-label" for="show-intersection">交集区域</label>
+                                    </div>
+                                    <button class="btn btn-sm btn-outline-danger" onclick="clearVisualization()">
+                                        <i class="fas fa-trash"></i> 清除
+                                    </button>
+                                </div>
+                                <div id="visualization-container"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header bg-dark text-white">
+                <h5 class="mb-0"><i class="fas fa-info-circle"></i> 系统说明</h5>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <p><strong>工作原理:</strong></p>
+                        <p>本系统利用已知 GPS 坐标的 AP（接入点）来定位设备：</p>
+                        <ol>
+                            <li>从 Excel 数据库加载 AP 的精确坐标。</li>
+                            <li>设备扫描周围的 AP，获取每个 AP 的 MAC 地址和 RSSI（信号强度）。</li>
+                            <li>使用“加权质心”或“三边测量”算法估算设备位置。</li>
+                            <li>算法会综合考虑 AP 的坐标和信号强度。</li>
+                        </ol>
+                    </div>
+                    <div class="col-md-6">
+                        <p><strong>定位模式:</strong></p>
+                        <ul>
+                            <li><strong>手动定位:</strong> 用户手动输入 AP 数据，系统计算并显示位置。</li>
+                            <li><strong>实时监控:</strong> 通过 WebSocket 接收实时定位数据，自动更新位置和轨迹。</li>
+                            <li><strong>数据库:</strong> 显示所有 AP 的详细信息和状态。</li>
+                        </ul>
+                        <hr>
+                        <p><i class="fas fa-exclamation-circle"></i> <strong>注意:</strong> 系统需要数据库中包含精确的 AP 坐标才能正常工作。</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <footer class="text-center mt-4 mb-4">
+            <p class="text-muted">WiFi 定位系统 © 2025 | 支持手动与实时模式</p>
+        </footer>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <script>
+        // 全局变量
+        let map = null;
+        let deviceMarker = null; // 手动定位标记
+        let apMarkers = [];
+        let devicePath = []; // 手动轨迹
+        let pathPolyline = null; // 手动轨迹线
+        let apCircles = [];  // 距离圆环
+        let intersectionPolygons = [];  // 交集区域
+
+        // 实时定位变量
+        let socket = null;
+        let realtimeDeviceMarkers = {}; // 实时设备标记 {deviceId: marker}
+        let realtimeDeviceTrajectories = {}; // 实时轨迹数据 {deviceId: [[lat, lng], ...]}
+        let realtimeTrajectoryPolylines = {}; // 实时轨迹线对象 {deviceId: polyline}
+        let showAllTrajectories = true;
+        let activeDevices = {}; // 活跃设备
+        let locationHistory = []; // 定位历史
+        let showRealtimeTrajectory = true; // 是否显示实时轨迹
+
+        // 初始化地图
+        function initMap() {
+            // 默认中心位置 (巴黎)
+            map = L.map('map').setView([48.8461, 2.3567], 17);
+
+            // 添加 OpenStreetMap 图层
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            }).addTo(map);
+        }
+
+        // 连接 WebSocket (原生实现)
+        function connectWebSocket() {
+            // 自动判断 ws:// 或 wss://
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = protocol + '//' + window.location.hostname + ':5000/ws';
+            
+            console.log('尝试连接 WebSocket:', wsUrl);
+            
+            socket = new WebSocket(wsUrl);
+
+            socket.onopen = function(event) {
+                console.log('✅ WebSocket 连接成功');
+                updateWebSocketStatus('🟢 已连接', 'ws-connected');
+
+                // 请求活跃设备列表
+                socket.send(JSON.stringify({type: 'get_active_devices'}));
+
+                // 请求最新位置
+                socket.send(JSON.stringify({type: 'get_latest_positions'}));
+            };
+
+            socket.onclose = function(event) {
+                console.log('❌ WebSocket 已断开');
+                updateWebSocketStatus('🔴 已断开', 'ws-disconnected');
+                // 5秒后重连
+                setTimeout(connectWebSocket, 5000);
+            };
+
+            socket.onerror = function(error) {
+                console.error('WebSocket 错误:', error);
+                showNotification('WebSocket 连接错误', 'error');
+            };
+
+            // 处理接收到的消息
+            socket.onmessage = function(event) {
+                try {
+                    const data = JSON.parse(event.data);
+                    const messageType = data.type;
+
+                    if (messageType === 'connected') {
+                        console.log('服务器连接确认:', data.message);
+                        showNotification('已连接到实时定位系统', 'success');
+                    }
+                    else if (messageType === 'realtime_location_update') {
+                        console.log('收到实时位置更新:', data);
+                        updateRealtimeDevicePosition(data);
+                    }
+                    else if (messageType === 'active_devices') {
+                        updateActiveDevicesList(data);
+                    }
+                    else if (messageType === 'latest_positions') {
+                        console.log('最新位置:', data);
+                    }
+                    else if (messageType === 'trajectory_cleared') {
+                        console.log('轨迹已清除:', data);
+                        showNotification(data.message, 'info');
+                        clearRealtimeTrajectory(data.device_id || 'all');
+                    }
+                    else if (messageType === 'method_changed') {
+                        console.log('算法已更改:', data);
+                        showNotification(data.message, 'info');
+                    }
+                } catch (e) {
+                    console.error("处理 WebSocket 消息时出错:", e);
+                }
+            };
+        }
+
+        // 更新 WebSocket 状态显示
+        function updateWebSocketStatus(text, className) {
+            const wsStatus = document.getElementById('ws-status');
+            wsStatus.textContent = text;
+            wsStatus.className = className;
+        }
+
+        // 更新实时设备位置
+        function updateRealtimeDevicePosition(data) {
+            const deviceId = data.device_id;
+            const lat = data.location.latitude;
+            const lng = data.location.longitude;
+            const confidence = data.confidence;
+            const method = data.method;
+            const timestamp = data.timestamp;
+            const apCount = data.ap_count;
+            const totalAps = data.total_aps;
+
+            // 更新活跃设备数据
+            activeDevices[deviceId] = {
+                lastUpdate: new Date().toISOString(),
+                position: { lat, lng },
+                confidence: confidence,
+                apCount: apCount
+            };
+
+            // 更新列表显示
+            updateActiveDevicesDisplay();
+
+            // 更新信息面板
+            const deviceInfoDiv = document.getElementById('realtime-device-info');
+            deviceInfoDiv.innerHTML = `
+                <div class="row">
+                    <div class="col-md-6">
+                        <p><strong>设备 ID:</strong> ${deviceId}</p>
+                        <p><strong>位置:</strong> ${lat.toFixed(6)}, ${lng.toFixed(6)}</p>
+                        <p><strong>算法:</strong> ${method}</p>
+                    </div>
+                    <div class="col-md-6">
+                        <p><strong>置信度:</strong> ${(confidence * 100).toFixed(1)}%</p>
+                        <p><strong>AP 数量:</strong> ${apCount}/${totalAps}</p>
+                        <p><strong>更新时间:</strong> ${new Date(timestamp).toLocaleTimeString()}</p>
+                    </div>
+                </div>
+            `;
+
+            // 添加到历史记录
+            locationHistory.push({
+                deviceId: deviceId,
+                timestamp: new Date(),
+                confidence: confidence
+            });
+
+            // 限制历史记录长度
+            if (locationHistory.length > 1000) {
+                locationHistory = locationHistory.slice(-1000);
+            }
+
+            // 更新统计
+            updateStatistics();
+
+            // 更新或创建地图标记
+            if (realtimeDeviceMarkers[deviceId]) {
+                realtimeDeviceMarkers[deviceId].setLatLng([lat, lng]);
+            } else {
+                const markerColor = getConfidenceColor(confidence);
+                realtimeDeviceMarkers[deviceId] = L.marker([lat, lng], {
+                    icon: L.divIcon({
+                        className: 'realtime-device-marker',
+                        html: `<div style="background-color: ${markerColor};">
+                                 <i class="fas fa-mobile-alt"></i>
+                               </div>`,
+                        iconSize: [30, 30]
+                    })
+                }).addTo(map);
+
+                realtimeDeviceMarkers[deviceId].bindPopup(`
+                    <strong>实时设备: ${deviceId}</strong><br>
+                    位置: ${lat.toFixed(6)}, ${lng.toFixed(6)}<br>
+                    算法: ${method}<br>
+                    置信度: ${(confidence * 100).toFixed(1)}%<br>
+                    AP: ${apCount}/${totalAps}<br>
+                    时间: ${new Date(timestamp).toLocaleTimeString()}
+                `);
+            }
+
+            // 添加到轨迹
+            if (showRealtimeTrajectory) {
+                if (!realtimeDeviceTrajectories[deviceId]) {
+                    realtimeDeviceTrajectories[deviceId] = [];
+                }
+
+                realtimeDeviceTrajectories[deviceId].push([lat, lng]);
+
+                // 限制轨迹长度
+                if (realtimeDeviceTrajectories[deviceId].length > 50) {
+                    realtimeDeviceTrajectories[deviceId] = realtimeDeviceTrajectories[deviceId].slice(-50);
+                }
+
+                // 更新轨迹线
+                updateRealtimeTrajectory(deviceId);
+            }
+
+            // 更新轨迹点计数
+            updateTrajectoryCount();
+        }
+
+        // 更新实时轨迹线
+        function updateRealtimeTrajectory(deviceId) {
+            const trajectory = realtimeDeviceTrajectories[deviceId];
+
+            if (trajectory.length >= 2) {
+                // 删除旧线
+                if (realtimeTrajectoryPolylines[deviceId]) {
+                    map.removeLayer(realtimeTrajectoryPolylines[deviceId]);
+                }
+
+                // 创建新线
+                realtimeTrajectoryPolylines[deviceId] = L.polyline(trajectory, {
+                    color: '#9d4edd', // 紫色
+                    weight: 3,
+                    opacity: 0.7,
+                    className: 'realtime-trajectory'
+                }).addTo(map);
+            }
+        }
+
+        // 清除实时轨迹
+        function clearRealtimeTrajectory(deviceId) {
+            if (deviceId === 'all') {
+                // 清除所有
+                Object.keys(realtimeTrajectoryPolylines).forEach(id => {
+                    map.removeLayer(realtimeTrajectoryPolylines[id]);
+                });
+                realtimeTrajectoryPolylines = {};
+                realtimeDeviceTrajectories = {};
+            } else if (realtimeTrajectoryPolylines[deviceId]) {
+                // 清除指定设备
+                map.removeLayer(realtimeTrajectoryPolylines[deviceId]);
+                delete realtimeTrajectoryPolylines[deviceId];
+                delete realtimeDeviceTrajectories[deviceId];
+            }
+
+            updateTrajectoryCount();
+        }
+
+        // 更新活跃设备列表显示
+        function updateActiveDevicesDisplay() {
+            const activeDevicesCount = Object.keys(activeDevices).length;
+            document.getElementById('active-devices').textContent = activeDevicesCount;
+
+            const activeDevicesList = document.getElementById('active-devices-list');
+
+            if (activeDevicesCount === 0) {
+                activeDevicesList.innerHTML = '<p class="text-muted">无活跃设备</p>';
+                return;
+            }
+
+            let html = '';
+            Object.entries(activeDevices).forEach(([deviceId, info]) => {
+                const lastUpdate = new Date(info.lastUpdate).toLocaleTimeString();
+                const confidencePercent = (info.confidence * 100).toFixed(1);
+
+                html += `
+                    <div class="mb-2 p-2 border rounded">
+                        <strong>${deviceId}</strong><br>
+                        <small>置信度: ${confidencePercent}%</small><br>
+                        <small>AP 数量: ${info.apCount || 0}</small><br>
+                        <small>最后更新: ${lastUpdate}</small>
+                    </div>
+                `;
+            });
+
+            activeDevicesList.innerHTML = html;
+        }
+
+        // 更新活跃设备列表数据
+        function updateActiveDevicesList(data) {
+            if (data.devices) {
+                Object.assign(activeDevices, data.devices);
+                updateActiveDevicesDisplay();
+            }
+        }
+
+        // 更新统计数据
+        function updateStatistics() {
+            // 总定位次数
+            document.getElementById('total-locations').textContent = locationHistory.length;
+
+            // 过去5分钟
+            const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
+            const recentLocations = locationHistory.filter(entry =>
+                new Date(entry.timestamp) > fiveMinutesAgo
+            ).length;
+            document.getElementById('recent-locations').textContent = recentLocations;
+
+            // 平均置信度
+            if (locationHistory.length > 0) {
+                const totalConfidence = locationHistory.reduce((sum, entry) =>
+                    sum + (entry.confidence || 0), 0);
+                const avgConfidence = totalConfidence / locationHistory.length;
+                const avgConfidencePercent = (avgConfidence * 100).toFixed(1);
+
+                const avgConfidenceBar = document.getElementById('avg-confidence-bar');
+                avgConfidenceBar.style.width = avgConfidencePercent + '%';
+                avgConfidenceBar.textContent = avgConfidencePercent + '%';
+            }
+        }
+
+        // 根据置信度获取颜色
+        function getConfidenceColor(confidence) {
+            if (confidence > 0.7) return '#28a745';  // 绿
+            if (confidence > 0.4) return '#ffc107';  // 黄
+            return '#dc3545';  // 红
+        }
+
+        // 显示通知
+        function showNotification(message, type = 'info') {
+            const alertClass = type === 'error' ? 'alert-danger' :
+                             type === 'success' ? 'alert-success' : 'alert-info';
+
+            const alertDiv = document.createElement('div');
+            alertDiv.className = `alert ${alertClass} alert-dismissible fade show position-fixed`;
+            alertDiv.style.cssText = 'top: 20px; right: 20px; z-index: 1050; min-width: 300px;';
+            alertDiv.innerHTML = `
+                ${message}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            `;
+
+            document.body.appendChild(alertDiv);
+
+            setTimeout(() => {
+                if (alertDiv.parentNode) {
+                    alertDiv.remove();
+                }
+            }, 3000);
+        }
+
+        // 更新轨迹点计数
+        function updateTrajectoryCount() {
+            let totalPoints = 0;
+
+            // 手动轨迹点
+            totalPoints += devicePath.length;
+
+            // 实时轨迹点
+            Object.values(realtimeDeviceTrajectories).forEach(traj => {
+                totalPoints += traj.length;
+            });
+
+            document.getElementById('trajectory-count').textContent = totalPoints;
+        }
+
+        // ============ 现有功能 ============
+
+        // 加载系统状态
+        async function loadSystemStats() {
+            try {
+                const response = await fetch('/api/system-stats');
+                const data = await response.json();
+
+                if (data.success) {
+                    document.getElementById('ap-count').textContent = data.ap_count;
+                    document.getElementById('system-status').textContent = data.system_status;
+                    document.getElementById('db-ap-count').textContent = data.ap_count;
+
+                    // 中心定位到 AP 聚集区
+                    map.setView([data.center.latitude, data.center.longitude], 16);
+                }
+            } catch (error) {
+                console.error('加载系统状态失败:', error);
+            }
+        }
+
+        // 加载 AP 到地图
+        async function loadAPsToMap() {
+            try {
+                const response = await fetch('/api/aps');
+                const data = await response.json();
+
+                if (data.success && data.aps && data.aps.length > 0) {
+                    // 清除旧标记
+                    apMarkers.forEach(marker => map.removeLayer(marker));
+                    apMarkers = [];
+
+                    // 填充表格
+                    const tableBody = document.getElementById('ap-list-body');
+                    tableBody.innerHTML = '';
+
+                    // 添加标记和表格行
+                    data.aps.forEach((ap, index) => {
+                        // 地图标记
+                        const marker = L.marker([ap.latitude, ap.longitude], {
+                            icon: L.divIcon({
+                                className: 'ap-marker',
+                                html: `<div style="background-color: #28a745; color: white; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white;">
+                                         <i class="fas fa-wifi"></i>
+                                       </div>`,
+                                iconSize: [24, 24]
+                            })
+                        }).addTo(map);
+
+                        marker.bindPopup(`
+                            <strong>${ap.mac}</strong><br>
+                            Lat: ${ap.latitude.toFixed(6)}<br>
+                            Lon: ${ap.longitude.toFixed(6)}<br>
+                            平均 RSSI: ${ap.avg_rssi.toFixed(1)} dBm
+                        `);
+
+                        apMarkers.push(marker);
+
+                        // 表格行
+                        const row = document.createElement('tr');
+
+                        // RSSI 颜色
+                        let rssiClass = 'text-danger';
+                        if (ap.avg_rssi > -60) rssiClass = 'text-success';
+                        else if (ap.avg_rssi > -70) rssiClass = 'text-warning';
+
+                        row.innerHTML = `
+                            <td><small>${ap.mac}</small></td>
+                            <td>${ap.latitude.toFixed(6)}</td>
+                            <td>${ap.longitude.toFixed(6)}</td>
+                            <td class="${rssiClass}">${ap.avg_rssi.toFixed(1)}</td>
+                            <td>
+                                <button class="btn btn-sm btn-outline-primary use-ap-btn" data-mac="${ap.mac}">
+                                    使用
+                                </button>
+                            </td>
+                        `;
+
+                        tableBody.appendChild(row);
+                    });
+
+                    // 绑定“使用”按钮事件
+                    document.querySelectorAll('.use-ap-btn').forEach(btn => {
+                        btn.addEventListener('click', function() {
+                            const mac = this.getAttribute('data-mac');
+                            addAPToInput(mac);
+                        });
+                    });
+                }
+            } catch (error) {
+                console.error('加载 AP 失败:', error);
+            }
+        }
+
+        // 添加 AP 到输入框
+        function addAPToInput(mac) {
+            const textarea = document.getElementById('ap-scan-input');
+            let currentText = textarea.value.trim();
+
+            let apData = {};
+            if (currentText && currentText !== '') {
+                try {
+                    apData = JSON.parse(currentText);
+                } catch (e) {
+                    apData = {};
+                }
+            }
+
+            // 随机生成一个 -50 到 -80 的 RSSI
+            const randomRssi = -Math.floor(Math.random() * 31) - 50;
+            apData[mac] = randomRssi;
+
+            textarea.value = JSON.stringify(apData, null, 2);
+        }
+
+        // 加载测试数据
+        async function loadTestData() {
+            try {
+                const response = await fetch('/api/test-data');
+                const data = await response.json();
+
+                if (data.success && data.test_scan_data) {
+                    document.getElementById('ap-scan-input').value = JSON.stringify(data.test_scan_data, null, 2);
+                }
+            } catch (error) {
+                console.error('加载测试数据失败:', error);
+            }
+        }
+
+        // 定位设备 (修正了绘制层级，防止遮挡轨迹)
+        async function locateDevice() {
+            const apScanText = document.getElementById('ap-scan-input').value.trim();
+            const method = document.getElementById('locate-method').value;
+
+            if (!apScanText) {
+                alert('请输入 AP 扫描数据');
+                return;
+            }
+
+            let apScanData;
+            try {
+                apScanData = JSON.parse(apScanText);
+            } catch (e) {
+                alert('AP 扫描数据格式不正确，必须是有效的 JSON');
+                return;
+            }
+
+            document.getElementById('loading').classList.add('show');
+            document.getElementById('device-location-result').innerHTML = '';
+
+            if (deviceMarker) {
+                map.removeLayer(deviceMarker);
+                deviceMarker = null;
+            }
+
+            try {
+                const response = await fetch('/api/locate-device', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        ap_scan: apScanData,
+                        method: method
+                    })
+                });
+
+                const data = await response.json();
+                document.getElementById('loading').classList.remove('show');
+
+                if (data.success) {
+                    const result = data.result;
+
+                    displayResult(result);
+
+                    // 1. 先绘制可视化辅助图形 (底层)
+                    if (result.visualization) {
+                        drawLocalizationVisualization(result.visualization);
+                    }
+
+                    // 2. 绘制设备标记
+                    addDeviceMarker(result.latitude, result.longitude, result.confidence);
+
+                    // 3. 绘制轨迹 (顶层)
+                    addToDevicePath(result.latitude, result.longitude);
+
+                    // 居中
+                    map.setView([result.latitude, result.longitude], 17);
+
+                } else {
+                    document.getElementById('device-location-result').innerHTML = `
+                        <div class="alert alert-danger">
+                            <h5><i class="fas fa-exclamation-triangle"></i> 定位失败</h5>
+                            <p>${data.error}</p>
+                            <p>请确保输入的 AP 已存在于数据库中。</p>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                document.getElementById('loading').classList.remove('show');
+                document.getElementById('device-location-result').innerHTML = `
+                    <div class="alert alert-danger">
+                        <h5><i class="fas fa-exclamation-triangle"></i> 网络错误</h5>
+                        <p>请检查网络连接和服务器状态。</p>
+                    </div>
+                `;
+                console.error('定位请求失败:', error);
+            }
+        }
+
+        // 显示定位结果
+        function displayResult(result) {
+            let confidenceColor = 'danger';
+            if (result.confidence > 0.7) confidenceColor = 'success';
+            else if (result.confidence > 0.4) confidenceColor = 'warning';
+
+            const confidencePercent = (result.confidence * 100).toFixed(1);
+
+            let nearestApHtml = '';
+            if (result.nearest_ap) {
+                nearestApHtml = `
+                    <div class="mt-3">
+                        <h6><i class="fas fa-wifi"></i> 最近的 AP</h6>
+                        <p><strong>${result.nearest_ap.mac}</strong></p>
+                        <p>距离: ${result.nearest_ap.distance_meters.toFixed(1)} 米</p>
+                    </div>
+                `;
+            }
+
+            document.getElementById('device-location-result').innerHTML = `
+                <div class="result-box">
+                    <h5><i class="fas fa-check-circle text-success"></i> 定位成功</h5>
+
+                    <div class="row mt-3">
+                        <div class="col-md-6">
+                            <p><strong>设备位置:</strong></p>
+                            <p>Lat: ${result.latitude.toFixed(6)}</p>
+                            <p>Lon: ${result.longitude.toFixed(6)}</p>
+                        </div>
+                        <div class="col-md-6">
+                            <p><strong>定位信息:</strong></p>
+                            <p>算法: ${result.method}</p>
+                            <p>有效 AP: ${result.valid_ap_count}/${result.total_ap_count}</p>
+                        </div>
+                    </div>
+
+                    <div class="mt-3">
+                        <p><strong>置信度:</strong>
+                            <span class="badge bg-${confidenceColor}">${confidencePercent}%</span>
+                        </p>
+                        <div class="confidence-bar">
+                            <div class="confidence-fill bg-${confidenceColor}" style="width: ${confidencePercent}%"></div>
+                        </div>
+                    </div>
+
+                    ${nearestApHtml}
+
+                    <div class="mt-3">
+                        <button class="btn btn-sm btn-outline-primary" onclick="centerMap(${result.latitude}, ${result.longitude})">
+                            <i class="fas fa-map-marker-alt"></i> 地图居中
+                        </button>
+                        <button class="btn btn-sm btn-outline-secondary" onclick="clearDevicePath()">
+                            <i class="fas fa-trash-alt"></i> 清除轨迹
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        // 添加设备标记
+        function addDeviceMarker(lat, lon, confidence) {
+            if (deviceMarker) {
+                map.removeLayer(deviceMarker);
+            }
+
+            let markerColor = '#dc3545'; // 红
+            if (confidence > 0.7) markerColor = '#28a745'; // 绿
+            else if (confidence > 0.4) markerColor = '#ffc107'; // 黄
+
+            deviceMarker = L.marker([lat, lon], {
+                icon: L.divIcon({
+                    className: 'device-marker',
+                    html: `<div style="background-color: ${markerColor}; color: white; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 3px solid white; box-shadow: 0 0 10px rgba(0,0,0,0.3);">
+                             <i class="fas fa-mobile-alt"></i>
+                           </div>`,
+                    iconSize: [36, 36]
+                })
+            }).addTo(map);
+
+            deviceMarker.bindPopup(`
+                <strong>设备位置</strong><br>
+                Lat: ${lat.toFixed(6)}<br>
+                Lon: ${lon.toFixed(6)}<br>
+                置信度: ${(confidence * 100).toFixed(1)}%
+            `).openPopup();
+        }
+
+        // 添加到手动轨迹
+        function addToDevicePath(lat, lon) {
+            devicePath.push([lat, lon]);
+
+            if (devicePath.length > 20) {
+                devicePath.shift();
+            }
+
+            updateDevicePath();
+        }
+
+        // 更新手动轨迹线
+        function updateDevicePath() {
+            if (pathPolyline) {
+                map.removeLayer(pathPolyline);
+            }
+
+            if (typeof showAllTrajectories !== 'undefined' && !showAllTrajectories) {
+                return;
+            }
+
+            if (devicePath.length >= 2) {
+                pathPolyline = L.polyline(devicePath, {
+                    color: '#007bff',
+                    weight: 4,
+                    opacity: 0.9
+                }).addTo(map);
+                
+                pathPolyline.bringToFront();
+            }
+
+            updateTrajectoryCount();
+        }
+
+        // 清除手动轨迹
+        function clearDevicePath() {
+            devicePath = [];
+            if (pathPolyline) {
+                map.removeLayer(pathPolyline);
+                pathPolyline = null;
+            }
+            updateTrajectoryCount();
+        }
+
+        // 地图居中
+        function centerMap(lat, lon) {
+            if (map) {
+                map.setView([lat, lon], 17);
+            }
+        }
+
+        // 显示所有 AP
+        function showAllAPs() {
+            loadAPsToMap();
+        }
+
+        // ================ 可视化功能 ================
+
+        // 绘制可视化辅助图形
+        function drawLocalizationVisualization(visualizationData) {
+            clearVisualization();
+
+            if (!visualizationData) return;
+
+            // 绘制 AP 点
+            if (document.getElementById('show-aps').checked) {
+                visualizationData.ap_points.forEach(ap => {
+                    const marker = L.marker([ap.latitude, ap.longitude], {
+                        icon: L.divIcon({
+                            className: 'ap-marker',
+                            html: `<div style="background-color: #28a745; color: white; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white;">
+                                     <i class="fas fa-wifi"></i>
+                                   </div>`,
+                            iconSize: [24, 24]
+                        })
+                    }).addTo(map);
+
+                    marker.bindPopup(`
+                        <strong>${ap.mac}</strong><br>
+                        距离: ${ap.distance.toFixed(1)}m<br>
+                        RSSI: ${ap.rssi} dBm
+                    `);
+
+                    apMarkers.push(marker);
+                });
+            }
+
+            // 绘制距离圆环
+            if (document.getElementById('show-circles').checked && visualizationData.circles) {
+                visualizationData.circles.forEach(circle => {
+                    // 圆面
+                    const circleLayer = L.circle([circle.center.latitude, circle.center.longitude], {
+                        color: '#ff6b6b',
+                        fillColor: '#ff6b6b',
+                        fillOpacity: 0.1,
+                        radius: circle.radius
+                    }).addTo(map);
+
+                    // 圆边
+                    const circleRing = L.circle([circle.center.latitude, circle.center.longitude], {
+                        color: '#ff6b6b',
+                        fillColor: '#ff6b6b',
+                        fillOpacity: 0,
+                        weight: 2,
+                        radius: circle.radius
+                    }).addTo(map);
+
+                    circleRing.bindPopup(`估计距离: ${circle.radius.toFixed(1)}m`);
+
+                    apCircles.push(circleLayer);
+                    apCircles.push(circleRing);
+                });
+            }
+
+            // 绘制设备位置
+            if (document.getElementById('show-device').checked) {
+                const devicePos = visualizationData.device_position;
+                addDeviceMarker(devicePos.latitude, devicePos.longitude, 0.8);
+            }
+
+            // 绘制交集区域
+            if (document.getElementById('show-intersection').checked && visualizationData.circles && visualizationData.circles.length >= 3) {
+                drawIntersectionArea(visualizationData.circles);
+            }
+
+            document.getElementById('visualization-controls').style.display = 'block';
+        }
+
+        // 绘制交集区域 (凸包算法)
+        function drawIntersectionArea(circles) {
+            if (!circles || circles.length < 3) return;
+
+            const points = [];
+            circles.forEach(circle => {
+                if (circle.points && circle.points.length > 0) {
+                    circle.points.forEach(point => {
+                        points.push([point.latitude, point.longitude]);
+                    });
+                }
+            });
+
+            if (points.length > 0) {
+                const hullPoints = calculateConvexHull(points);
+
+                if (hullPoints.length >= 3) {
+                    const polygon = L.polygon(hullPoints, {
+                        color: '#007bff',
+                        fillColor: '#007bff',
+                        fillOpacity: 0.2,
+                        weight: 2
+                    }).addTo(map);
+
+                    polygon.bindPopup('交集区域');
+                    intersectionPolygons.push(polygon);
+                }
+            }
+        }
+
+        // Graham 扫描算法计算凸包
+        function calculateConvexHull(points) {
+            if (points.length < 3) return points;
+
+            let minY = Infinity;
+            let minIndex = 0;
+
+            points.forEach((point, index) => {
+                if (point[0] < minY) {
+                    minY = point[0];
+                    minIndex = index;
+                }
+            });
+
+            [points[0], points[minIndex]] = [points[minIndex], points[0]];
+
+            const pivot = points[0];
+            points.sort((a, b) => {
+                const angleA = Math.atan2(a[0] - pivot[0], a[1] - pivot[1]);
+                const angleB = Math.atan2(b[0] - pivot[0], b[1] - pivot[1]);
+                return angleA - angleB;
+            });
+
+            const hull = [points[0], points[1]];
+
+            for (let i = 2; i < points.length; i++) {
+                while (hull.length >= 2 && 
+                       crossProduct(hull[hull.length-2], hull[hull.length-1], points[i]) <= 0) {
+                    hull.pop();
+                }
+                hull.push(points[i]);
+            }
+
+            return hull;
+        }
+
+        function crossProduct(o, a, b) {
+            return (a[1] - o[1]) * (b[0] - o[0]) - (a[0] - o[0]) * (b[1] - o[1]);
+        }
+
+        // 清除可视化
+        function clearVisualization() {
+            apMarkers.forEach(marker => map.removeLayer(marker));
+            apMarkers = [];
+
+            apCircles.forEach(circle => map.removeLayer(circle));
+            apCircles = [];
+
+            intersectionPolygons.forEach(polygon => map.removeLayer(polygon));
+            intersectionPolygons = [];
+        }
+
+        // ============ 实时控制功能 ============
+
+        // 清除所有实时轨迹
+        function clearAllRealtimeTrajectories() {
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({type: 'clear_trajectory', device_id: 'all'}));
+            } else {
+                clearRealtimeTrajectory('all');
+                showNotification('所有实时轨迹已清除', 'info');
+            }
+        }
+
+        // 切换所有轨迹显示
+        function toggleAllTrajectories() {
+            showAllTrajectories = !showAllTrajectories;
+
+            // 手动轨迹
+            if (pathPolyline) {
+                if (showAllTrajectories) {
+                    map.addLayer(pathPolyline);
+                } else {
+                    map.removeLayer(pathPolyline);
+                }
+            }
+
+            // 实时轨迹
+            Object.values(realtimeTrajectoryPolylines).forEach(polyline => {
+                if (showAllTrajectories) {
+                    map.addLayer(polyline);
+                } else {
+                    map.removeLayer(polyline);
+                }
+            });
+
+            const button = document.getElementById('toggle-all-trajectories');
+            button.innerHTML = showAllTrajectories ? 
+                '<i class="fas fa-eye-slash"></i> 隐藏轨迹' : 
+                '<i class="fas fa-eye"></i> 显示轨迹';
+        }
+
+        // 聚焦实时设备
+        function centerToRealtimeDevice() {
+            const devices = Object.keys(realtimeDeviceMarkers);
+            if (devices.length > 0) {
+                const firstDevice = realtimeDeviceMarkers[devices[0]];
+                const latlng = firstDevice.getLatLng();
+                map.setView(latlng, 17);
+                showNotification(`已聚焦设备: ${devices[0]}`, 'info');
+            } else {
+                showNotification('无实时设备可聚焦', 'warning');
+            }
+        }
+
+        // 切换实时轨迹显示
+        function toggleRealtimeTrajectory() {
+            showRealtimeTrajectory = !showRealtimeTrajectory;
+            const checkbox = document.getElementById('show-realtime-trajectory');
+            checkbox.checked = showRealtimeTrajectory;
+
+            Object.values(realtimeTrajectoryPolylines).forEach(polyline => {
+                if (showRealtimeTrajectory) {
+                    map.addLayer(polyline);
+                } else {
+                    map.removeLayer(polyline);
+                }
+            });
+        }
+
+        // 设置实时算法
+        function setRealtimeMethod() {
+            const method = document.getElementById('realtime-method').value;
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({type: 'set_method', method: method}));
+            } else {
+                showNotification('WebSocket 未连接，无法设置算法', 'warning');
+            }
+        }
+
+        // 页面加载完成初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            initMap();
+            connectWebSocket();
+            loadSystemStats();
+            loadAPsToMap();
+
+            // 绑定按钮事件
+            document.getElementById('locate-device-btn').addEventListener('click', locateDevice);
+            document.getElementById('load-test-data').addEventListener('click', loadTestData);
+            document.getElementById('show-aps-btn').addEventListener('click', showAllAPs);
+
+            // 绑定回车键事件
+            document.getElementById('ap-scan-input').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter' && e.ctrlKey) {
+                    locateDevice();
+                }
+            });
+
+            // 绑定实时控制事件
+            document.getElementById('clear-realtime-trajectory').addEventListener('click', clearAllRealtimeTrajectories);
+            document.getElementById('toggle-all-trajectories').addEventListener('click', toggleAllTrajectories);
+            document.getElementById('center-to-realtime').addEventListener('click', centerToRealtimeDevice);
+            document.getElementById('show-realtime-trajectory').addEventListener('change', toggleRealtimeTrajectory);
+            document.getElementById('realtime-method').addEventListener('change', setRealtimeMethod);
+
+            setTimeout(loadTestData, 1000);
+
+            // 定时更新活跃设备
+            setInterval(() => {
+                if (socket && socket.readyState === WebSocket.OPEN) {
+                    socket.send(JSON.stringify({type: 'get_active_devices'}));
+                }
+            }, 5000);
+
+            // 定时更新系统状态
+            setInterval(async () => {
+                try {
+                    const response = await fetch('/api/system-stats');
+                    const data = await response.json();
+                    if (data.success) {
+                        document.getElementById('ap-count').textContent = data.ap_count;
+                        document.getElementById('system-status').textContent = data.system_status;
+
+                        if (data.realtime_stats) {
+                            document.getElementById('active-devices').textContent = 
+                                data.realtime_stats.active_devices || 0;
+                        }
+                    }
+                } catch (error) {
+                    console.error('更新系统状态失败:', error);
+                }
+            }, 10000);
+        });
+    </script>
+</body>
+</html>

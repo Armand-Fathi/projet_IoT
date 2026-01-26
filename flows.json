@@ -1,0 +1,157 @@
+[
+    {
+        "id": "realtime_tab",
+        "type": "tab",
+        "label": "实时定位模式",
+        "disabled": true,
+        "info": "实时模式：不存储数据，直接计算并显示位置",
+        "env": []
+    },
+    {
+        "id": "realtime_decode_function",
+        "type": "function",
+        "z": "realtime_tab",
+        "name": "解码实时数据",
+        "func": "// Node-RED 解码函数 - 修改版\n// ✅ 正确拿 decoded\nvar decoded = msg.payload?.uplink_message?.decoded_payload;\n\nif (!decoded) {\n    node.warn(\"decoded_payload 不存在，检查 MQTT in 是否为 JSON，以及 TTN formatter 是否启用\");\n    return null;\n}\n\nvar deviceId = msg.payload?.end_device_ids?.device_id || \"unknown\";\nvar timestamp = msg.payload?.received_at || new Date().toISOString();\n\nvar gatewayId = \"unknown\";\nif (msg.payload?.uplink_message?.rx_metadata?.[0]?.gateway_ids?.gateway_id) {\n    gatewayId = msg.payload.uplink_message.rx_metadata[0].gateway_ids.gateway_id;\n}\n\n// 保存原始数据用于调试\nmsg.original = {\n    device_id: deviceId,\n    timestamp: timestamp,\n    gateway_id: gatewayId,\n    raw_decoded: decoded,\n    is_realtime: (decoded.type === \"realtime\")\n};\n\nnode.log(\"📨 收到设备数据: \" + deviceId);\nnode.log(\"📊 数据格式: \" + (decoded.type || \"unknown\"));\n\n// 检查是否是实时数据\nif (decoded.type === \"realtime\" && decoded.aps && decoded.aps.length > 0) {\n    var apScanData = {};\n    var rawMacList = [];\n    \n    // 转换AP数据格式\n    decoded.aps.forEach(function(ap, index) {\n        if (ap.mac && ap.rssi !== undefined) {\n            // 重要：保持MAC地址为12位十六进制格式（无冒号），与ESP32发送的一致\n            var mac = ap.mac.replace(/:/g, '').replace(/\\s/g, '').toUpperCase();\n            \n            // 检查MAC长度\n            if (mac.length === 12) {\n                // 添加到扫描数据中，保持为12位十六进制格式\n                apScanData[mac] = parseInt(ap.rssi);\n                rawMacList.push(mac);\n                node.log(\"✅ 解析AP\" + (index+1) + \": \" + mac + \" = \" + ap.rssi + \" dBm\");\n            } else {\n                node.warn(\"⚠️  MAC地址长度错误: \" + mac + \" (长度=\" + mac.length + \")\");\n            }\n        }\n    });\n    \n    if (Object.keys(apScanData).length > 0) {\n        // 构建API请求数据 - 注意格式要与Python后端匹配\n        msg.payload = {\n            device_id: deviceId,\n            timestamp: timestamp,\n            gateway_id: gatewayId,\n            ap_scan: apScanData,  // 这是主要的AP数据 {MAC: RSSI}\n            method: (decoded.method === \"T\" ? \"trilateration\" : \"weighted\"),\n            mode: \"realtime\",\n            ap_count: Object.keys(apScanData).length,\n            raw_macs: rawMacList // 用于调试\n        };\n        \n        // 保存设备数据用于后续处理\n        msg.deviceData = {\n            device_id: deviceId,\n            timestamp: timestamp\n        };\n        \n        node.log(\"🎯 成功解析 \" + Object.keys(apScanData).length + \" 个AP\");\n        node.log(\"📤 准备发送到API: \" + JSON.stringify(msg.payload));\n        \n        return msg;\n    } else {\n        node.warn(\"❌ 没有有效的AP数据\");\n        return null;\n    }\n} else {\n    node.warn(\"❌ 不是实时数据或没有AP数据\");\n    node.warn(\"解码数据: \" + JSON.stringify(decoded));\n    return null;\n}",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 420,
+        "y": 400,
+        "wires": [
+            [
+                "realtime_api_request",
+                "realtime_debug_raw"
+            ]
+        ]
+    },
+    {
+        "id": "realtime_api_request",
+        "type": "http request",
+        "z": "realtime_tab",
+        "name": "调用Python定位API",
+        "method": "POST",
+        "ret": "obj",
+        "paytoqs": "ignore",
+        "url": "http://localhost:5000/api/locate-device",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 660,
+        "y": 400,
+        "wires": [
+            [
+                "realtime_process_result"
+            ]
+        ]
+    },
+    {
+        "id": "realtime_debug_raw",
+        "type": "debug",
+        "z": "realtime_tab",
+        "name": "原始数据调试",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "original",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 420,
+        "y": 320,
+        "wires": []
+    },
+    {
+        "id": "893ea65fe5f25b06",
+        "type": "mqtt in",
+        "z": "realtime_tab",
+        "name": "TTN Uplink",
+        "topic": "v3/tp2-lora-esp32-2412010050@ttn/devices/+/up",
+        "qos": "0",
+        "datatype": "json",
+        "broker": "ttn-broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 200,
+        "y": 400,
+        "wires": [
+            [
+                "realtime_decode_function"
+            ]
+        ]
+    },
+    {
+        "id": "realtime_process_result",
+        "type": "function",
+        "z": "realtime_tab",
+        "name": "处理定位结果",
+        "func": "var deviceData = msg.deviceData || {};\n\n// 成功\nif (msg.payload && msg.payload.success && msg.payload.result) {\n    var result = msg.payload.result;\n\n    var wsMsg = {\n        payload: {\n            action: \"update_location\",\n            device_id: deviceData.device_id || result.device_id || \"unknown\",\n            latitude: result.latitude,\n            longitude: result.longitude,\n            confidence: result.confidence,\n            method: result.method || \"unknown\",\n            timestamp: deviceData.timestamp || new Date().toISOString(),\n            ap_count: result.valid_ap_count || 0,\n            total_aps: result.total_ap_count || 0,\n            mode: \"realtime\"\n        }\n    };\n\n    var displayMsg = {\n        payload: {\n            device: deviceData.device_id || \"unknown\",\n            time: new Date(deviceData.timestamp || Date.now()).toLocaleTimeString(),\n            location: {\n                lat: Number(result.latitude).toFixed(6),\n                lng: Number(result.longitude).toFixed(6),\n                confidence: (result.confidence * 100).toFixed(1) + \"%\"\n            },\n            method: result.method,\n            ap_count: (result.valid_ap_count || 0) + \"/\" + (result.total_ap_count || 0),\n            used_aps: result.used_aps ? result.used_aps.map(function(ap) {\n                return ap.mac + \" (\" + ap.rssi + \" dBm)\";\n            }) : []\n        }\n    };\n\n    // 轨迹\n    var trajectory = global.get(\"realtime_trajectory\") || [];\n    trajectory.push({\n        lat: result.latitude,\n        lng: result.longitude,\n        time: new Date().toISOString(),\n        device: deviceData.device_id\n    });\n    if (trajectory.length > 100) trajectory = trajectory.slice(-100);\n    global.set(\"realtime_trajectory\", trajectory);\n\n    return [wsMsg, displayMsg];\n}\n\n// 失败：也要返回两个输出\nvar errorText = \"定位失败: \" + (msg.payload && msg.payload.error ? msg.payload.error : \"未知错误\");\nnode.warn(errorText);\n\nvar wsErr = {\n    payload: {\n        action: \"error\",\n        error: errorText,\n        device_id: deviceData.device_id || \"unknown\",\n        timestamp: new Date().toISOString()\n    }\n};\n\nvar displayErr = {\n    payload: {\n        error: errorText,\n        device_id: deviceData.device_id || \"unknown\",\n        timestamp: new Date().toISOString()\n    }\n};\n\nreturn [wsErr, displayErr];\n",
+        "outputs": 2,
+        "x": 880,
+        "y": 400,
+        "wires": [
+            [],
+            [
+                "realtime_display_debug"
+            ]
+        ]
+    },
+    {
+        "id": "realtime_display_debug",
+        "type": "debug",
+        "z": "realtime_tab",
+        "name": "定位结果显示",
+        "active": true,
+        "tosidebar": true,
+        "console": true,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1120,
+        "y": 400,
+        "wires": []
+    },
+    {
+        "id": "ttn-broker",
+        "type": "mqtt-broker",
+        "name": "TTN Broker",
+        "broker": "eu1.cloud.thethings.network",
+        "port": "1883",
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "4",
+        "keepalive": "60",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    }
+]

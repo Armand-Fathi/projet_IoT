@@ -1,0 +1,1569 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Système de Localisation WiFi Basé sur les Coordonnées Précises des AP</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f8f9fa;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin-top: 20px;
+        }
+
+        .card {
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            margin-bottom: 20px;
+            border: none;
+        }
+
+        .card-header {
+            border-radius: 10px 10px 0 0 !important;
+            font-weight: 600;
+        }
+
+        #map {
+            height: 600px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+
+        .result-box {
+            background-color: #f8f9fa;
+            border-radius: 8px;
+            padding: 15px;
+            margin-top: 15px;
+        }
+
+        .confidence-bar {
+            height: 10px;
+            background-color: #e9ecef;
+            border-radius: 5px;
+            margin-top: 5px;
+            overflow: hidden;
+        }
+
+        .confidence-fill {
+            height: 100%;
+            border-radius: 5px;
+            transition: width 0.5s ease-in-out;
+        }
+
+        .ap-badge {
+            background-color: #e9ecef;
+            color: #495057;
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 0.85em;
+            margin-right: 5px;
+            margin-bottom: 5px;
+            display: inline-block;
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 20px;
+        }
+
+        .loading.show {
+            display: block;
+        }
+
+        .spinner {
+            border: 4px solid rgba(0, 123, 255, 0.1);
+            border-left-color: #007bff;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 15px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .legend {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background-color: white;
+            padding: 10px 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+            z-index: 1000;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 5px;
+        }
+
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            margin-right: 10px;
+        }
+
+        .ap-table {
+            font-size: 0.9em;
+        }
+
+        .ap-table td, .ap-table th {
+            padding: 8px;
+            vertical-align: middle;
+        }
+
+        /* Styles pour la localisation en temps réel */
+        .realtime-device-marker {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 14px;
+            border: 3px solid white;
+            box-shadow: 0 0 10px rgba(0,0,0,0.3);
+        }
+
+        .realtime-trajectory {
+            stroke-width: 3;
+            opacity: 0.7;
+        }
+
+        .ws-status {
+            font-weight: bold;
+        }
+
+        .ws-connected {
+            color: #28a745;
+        }
+
+        .ws-disconnected {
+            color: #dc3545;
+        }
+
+        .realtime-info-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .realtime-controls {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+        }
+
+        /* Styles des onglets */
+        .nav-tabs .nav-link {
+            border-radius: 10px 10px 0 0;
+            font-weight: 500;
+        }
+
+        .nav-tabs .nav-link.active {
+            background-color: #f8f9fa;
+            border-bottom-color: #f8f9fa;
+        }
+
+        .tab-content {
+            background-color: #f8f9fa;
+            border-radius: 0 0 10px 10px;
+            padding: 20px;
+            border: 1px solid #dee2e6;
+            border-top: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="text-center mb-4">
+            <h1 class="display-5"><i class="fas fa-satellite-dish"></i> Système de Localisation WiFi</h1>
+            <p class="lead">Système de localisation temps réel et manuel basé sur les coordonnées précises des AP</p>
+        </div>
+
+        <div class="row mb-4">
+            <div class="col-md-3">
+                <div class="card text-white bg-primary">
+                    <div class="card-body">
+                        <h5 class="card-title"><i class="fas fa-wifi"></i> Nombre d'AP</h5>
+                        <p class="card-text display-6" id="ap-count">0</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-white bg-success">
+                    <div class="card-body">
+                        <h5 class="card-title"><i class="fas fa-mobile-alt"></i> Dispositifs Actifs</h5>
+                        <p class="card-text display-6" id="active-devices">0</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-white bg-info">
+                    <div class="card-body">
+                        <h5 class="card-title"><i class="fas fa-link"></i> État WebSocket</h5>
+                        <p class="card-text" id="ws-status">🔴 Déconnecté</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-white bg-warning">
+                    <div class="card-body">
+                        <h5 class="card-title"><i class="fas fa-history"></i> Points de Trajectoire</h5>
+                        <p class="card-text display-6" id="trajectory-count">0</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <ul class="nav nav-tabs" id="mainTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="manual-tab" data-bs-toggle="tab" data-bs-target="#manual" type="button" role="tab">
+                    <i class="fas fa-map-marker-alt"></i> Localisation Manuelle
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="realtime-tab" data-bs-toggle="tab" data-bs-target="#realtime" type="button" role="tab">
+                    <i class="fas fa-satellite"></i> Surveillance TR
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="database-tab" data-bs-toggle="tab" data-bs-target="#database" type="button" role="tab">
+                    <i class="fas fa-database"></i> Base de Données
+                </button>
+            </li>
+        </ul>
+
+        <div class="tab-content" id="mainTabsContent">
+            <div class="tab-pane fade show active" id="manual" role="tabpanel">
+                <div class="row">
+                    <div class="col-md-5">
+                        <div class="card">
+                            <div class="card-header bg-primary text-white">
+                                <h5 class="mb-0"><i class="fas fa-mobile-alt"></i> Localisation du Dispositif</h5>
+                            </div>
+                            <div class="card-body">
+                                <p>Entrez la liste des AP scannés par le dispositif (MAC et RSSI), le système estimera la position actuelle.</p>
+
+                                <div class="mb-3">
+                                    <label class="form-label">Données de scan AP (Format JSON) :</label>
+                                    <textarea id="ap-scan-input" class="form-control" rows="8" placeholder='{
+  "00:F6:63:AC:D6:32": -57,
+  "00:F6:63:AC:D6:31": -55,
+  "00:F6:63:C7:2A:71": -60
+}'></textarea>
+                                    <small class="form-text text-muted">
+                                        Format : {"Adresse MAC": Valeur RSSI, ...}. RSSI doit être négatif, ex : -57.
+                                    </small>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label">Algorithme de Localisation :</label>
+                                    <select id="locate-method" class="form-select">
+                                        <option value="weighted">Algorithme de Centroïde Pondéré</option>
+                                        <option value="trilateration">Algorithme de Trilatération</option>
+                                    </select>
+                                </div>
+
+                                <div class="d-grid gap-2">
+                                    <button id="locate-device-btn" class="btn btn-success btn-lg">
+                                        <i class="fas fa-map-marker-alt"></i> Localiser le Dispositif
+                                    </button>
+                                    <button id="load-test-data" class="btn btn-outline-primary">
+                                        <i class="fas fa-vial"></i> Charger Données Test
+                                    </button>
+                                </div>
+
+                                <div class="loading" id="loading">
+                                    <div class="spinner"></div>
+                                    <p>Calcul de la position en cours...</p>
+                                </div>
+
+                                <div id="device-location-result" class="mt-3"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-md-7">
+                        <div class="card">
+                            <div class="card-header bg-success text-white">
+                                <h5 class="mb-0"><i class="fas fa-map"></i> Carte de Localisation</h5>
+                            </div>
+                            <div class="card-body p-0">
+                                <div id="map"></div>
+                                <div class="legend">
+                                    <div class="legend-item">
+                                        <div class="legend-color" style="background-color: #28a745;"></div>
+                                        <span>Position AP</span>
+                                    </div>
+                                    <div class="legend-item">
+                                        <div class="legend-color" style="background-color: #dc3545;"></div>
+                                        <span>Dispositif Manuel</span>
+                                    </div>
+                                    <div class="legend-item">
+                                        <div class="legend-color" style="background-color: #007bff;"></div>
+                                        <span>Trajectoire Manuelle</span>
+                                    </div>
+                                    <div class="legend-item">
+                                        <div class="legend-color" style="background-color: #ff6b6b;"></div>
+                                        <span>Dispositif TR</span>
+                                    </div>
+                                    <div class="legend-item">
+                                        <div class="legend-color" style="background-color: #9d4edd;"></div>
+                                        <span>Trajectoire TR</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tab-pane fade" id="realtime" role="tabpanel">
+                <div class="row">
+                    <div class="col-md-8">
+                        <div class="card realtime-controls">
+                            <div class="card-header text-white">
+                                <h5 class="mb-0"><i class="fas fa-cogs"></i> Panneau de Contrôle Temps Réel</h5>
+                            </div>
+                            <div class="card-body">
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <div class="mb-3">
+                                            <label class="form-label text-white">Algorithme Temps Réel :</label>
+                                            <select id="realtime-method" class="form-select">
+                                                <option value="trilateration">Méthode de Trilatération</option>
+                                                <option value="weighted">Méthode de Moyenne Pondérée</option>
+                                            </select>
+                                        </div>
+
+                                        <div class="mb-3">
+                                            <label class="form-label text-white">Affichage Trajectoire :</label>
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="show-realtime-trajectory" checked>
+                                                <label class="form-check-label text-white" for="show-realtime-trajectory">
+                                                    Afficher la trajectoire temps réel
+                                                </label>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="col-md-6">
+                                        <div class="d-grid gap-2">
+                                            <button id="clear-realtime-trajectory" class="btn btn-warning">
+                                                <i class="fas fa-trash"></i> Effacer trajectoire TR
+                                            </button>
+                                            <button id="toggle-all-trajectories" class="btn btn-info">
+                                                <i class="fas fa-eye"></i> Afficher/Masquer toutes
+                                            </button>
+                                            <button id="center-to-realtime" class="btn btn-success">
+                                                <i class="fas fa-crosshairs"></i> Centrer sur dispositif TR
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card realtime-info-card">
+                            <div class="card-header text-white">
+                                <h5 class="mb-0"><i class="fas fa-info-circle"></i> Infos Dispositif Temps Réel</h5>
+                            </div>
+                            <div class="card-body">
+                                <div id="realtime-device-info">
+                                    <p class="text-center text-white">En attente des données...</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-md-4">
+                        <div class="card">
+                            <div class="card-header bg-warning">
+                                <h5 class="mb-0"><i class="fas fa-list"></i> Liste Dispositifs Actifs</h5>
+                            </div>
+                            <div class="card-body">
+                                <div id="active-devices-list" class="small">
+                                    <p class="text-muted">Aucun dispositif actif</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header bg-info text-white">
+                                <h5 class="mb-0"><i class="fas fa-chart-bar"></i> Statistiques Temps Réel</h5>
+                            </div>
+                            <div class="card-body">
+                                <div class="row">
+                                    <div class="col-6">
+                                        <p class="mb-1"><small>Total Localisations :</small></p>
+                                        <h4 id="total-locations">0</h4>
+                                    </div>
+                                    <div class="col-6">
+                                        <p class="mb-1"><small>Dernières 5 min :</small></p>
+                                        <h4 id="recent-locations">0</h4>
+                                    </div>
+                                </div>
+                                <div class="mt-3">
+                                    <p class="mb-1"><small>Confiance Moyenne :</small></p>
+                                    <div class="progress">
+                                        <div id="avg-confidence-bar" class="progress-bar bg-success" style="width: 0%">0%</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tab-pane fade" id="database" role="tabpanel">
+                <div class="row">
+                    <div class="col-md-8">
+                        <div class="card">
+                            <div class="card-header bg-warning">
+                                <h5 class="mb-0"><i class="fas fa-list"></i> Liste des AP</h5>
+                            </div>
+                            <div class="card-body">
+                                <div class="table-responsive">
+                                    <table class="table table-hover ap-table" id="ap-list-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Adresse MAC</th>
+                                                <th>Latitude</th>
+                                                <th>Longitude</th>
+                                                <th>RSSI Moyen</th>
+                                                <th>Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="ap-list-body">
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-md-4">
+                        <div class="card">
+                            <div class="card-header bg-info text-white">
+                                <h5 class="mb-0"><i class="fas fa-database"></i> Infos Base de Données AP</h5>
+                            </div>
+                            <div class="card-body">
+                                <p><strong>Source :</strong> database_gps.xlsx</p>
+                                <p><strong>Format :</strong> MAC, RSSI, longitude, latitude</p>
+                                <p><strong>Nombre d'AP actuel :</strong> <span id="db-ap-count">0</span></p>
+                                <button id="show-aps-btn" class="btn btn-sm btn-outline-primary">
+                                    <i class="fas fa-sync"></i> Actualiser Données AP
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header bg-info text-white">
+                                <h5 class="mb-0"><i class="fas fa-bullseye"></i> Visualisation</h5>
+                            </div>
+                            <div class="card-body">
+                                <div id="visualization-controls" class="mb-3" style="display: none;">
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="checkbox" id="show-aps" checked>
+                                        <label class="form-check-label" for="show-aps">Afficher AP</label>
+                                    </div>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="checkbox" id="show-circles" checked>
+                                        <label class="form-check-label" for="show-circles">Cercles Distance</label>
+                                    </div>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="checkbox" id="show-device" checked>
+                                        <label class="form-check-label" for="show-device">Position Dispositif</label>
+                                    </div>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="checkbox" id="show-intersection">
+                                        <label class="form-check-label" for="show-intersection">Zone Intersection</label>
+                                    </div>
+                                    <button class="btn btn-sm btn-outline-danger" onclick="clearVisualization()">
+                                        <i class="fas fa-trash"></i> Effacer
+                                    </button>
+                                </div>
+                                <div id="visualization-container"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header bg-dark text-white">
+                <h5 class="mb-0"><i class="fas fa-info-circle"></i> Informations Système</h5>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <p><strong>Principe de Fonctionnement :</strong></p>
+                        <p>Le système utilise des AP avec coordonnées GPS connues pour localiser le dispositif :</p>
+                        <ol>
+                            <li>Charge les coordonnées précises des AP depuis la base de données Excel.</li>
+                            <li>Le dispositif scanne les AP environnants, récupérant l'adresse MAC et le RSSI de chacun.</li>
+                            <li>Estime la position du dispositif en utilisant l'algorithme de centroïde pondéré ou de trilatération.</li>
+                            <li>L'algorithme prend en compte les coordonnées précises des AP et la force du signal.</li>
+                        </ol>
+                    </div>
+                    <div class="col-md-6">
+                        <p><strong>Modes de Localisation :</strong></p>
+                        <ul>
+                            <li><strong>Localisation Manuelle :</strong> L'utilisateur entre manuellement les données AP, le système calcule et affiche la position.</li>
+                            <li><strong>Surveillance Temps Réel :</strong> Reçoit les données de localisation en temps réel via WebSocket, mettant à jour automatiquement la position et la trajectoire.</li>
+                            <li><strong>Base de Données :</strong> Affiche les informations détaillées et l'état de tous les AP.</li>
+                        </ul>
+                        <hr>
+                        <p><i class="fas fa-exclamation-circle"></i> <strong>Remarque :</strong> Le système nécessite des coordonnées GPS précises des AP pour fonctionner correctement.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <footer class="text-center mt-4 mb-4">
+            <p class="text-muted">Système de Localisation WiFi Basé sur Coordonnées AP © 2025 | Supporte les modes manuel et temps réel</p>
+        </footer>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+
+    <script>
+        // Variables globales
+        let map = null;
+        let deviceMarker = null; // Marqueur dispositif manuel
+        let apMarkers = [];
+        let devicePath = []; // Trajectoire dispositif manuel
+        let pathPolyline = null; // Ligne trajectoire manuelle
+        let apCircles = [];  // Stockage cercles de distance
+        let intersectionPolygons = [];  // Stockage zones d'intersection
+
+        // Nouveau : Variables pour localisation temps réel
+        let socket = null;
+        let realtimeDeviceMarkers = {}; // Marqueurs dispositifs TR {deviceId: marker}
+        let realtimeDeviceTrajectories = {}; // Trajectoires TR {deviceId: [[lat, lng], ...]}
+        let realtimeTrajectoryPolylines = {}; // Lignes trajectoires TR {deviceId: polyline}
+        let showAllTrajectories = true;
+        let activeDevices = {}; // Dispositifs actifs
+        let locationHistory = []; // Historique de localisation
+        let showRealtimeTrajectory = true; // Afficher trajectoire TR
+
+        // Initialisation de la carte
+        function initMap() {
+            // Position centrale par défaut
+            map = L.map('map').setView([48.8461, 2.3567], 17);
+
+            // Ajouter couche OpenStreetMap
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            }).addTo(map);
+        }
+
+        // Connexion WebSocket (VERSION NATIVE)
+        function connectWebSocket() {
+            // Utiliser ws:// au lieu de socket.io http://
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = protocol + '//' + window.location.hostname + ':5000/ws';
+
+            console.log('Tentative de connexion WebSocket vers:', wsUrl);
+
+            socket = new WebSocket(wsUrl);
+
+            socket.onopen = function(event) {
+                console.log('✅ Connexion WebSocket réussie');
+                updateWebSocketStatus('🟢 Connecté', 'ws-connected');
+
+                // Demander liste dispositifs actifs (envoyer JSON string)
+                socket.send(JSON.stringify({type: 'get_active_devices'}));
+
+                // Demander dernières positions
+                socket.send(JSON.stringify({type: 'get_latest_positions'}));
+            };
+
+            socket.onclose = function(event) {
+                console.log('❌ WebSocket déconnecté');
+                updateWebSocketStatus('🔴 Déconnecté', 'ws-disconnected');
+                // Tenter de se reconnecter après 5 secondes
+                setTimeout(connectWebSocket, 5000);
+            };
+
+            socket.onerror = function(error) {
+                console.error('Erreur WebSocket:', error);
+                showNotification('Erreur de connexion WebSocket', 'error');
+            };
+
+            // Traitement des messages reçus
+            socket.onmessage = function(event) {
+                try {
+                    const data = JSON.parse(event.data);
+                    const messageType = data.type;
+
+                    if (messageType === 'connected') {
+                        console.log('Confirmation connexion serveur :', data.message);
+                        showNotification('Connecté au système de localisation temps réel', 'success');
+                    }
+                    else if (messageType === 'realtime_location_update') {
+                        console.log('Mise à jour position TR reçue :', data);
+                        updateRealtimeDevicePosition(data);
+                    }
+                    else if (messageType === 'active_devices') {
+                        updateActiveDevicesList(data);
+                    }
+                    else if (messageType === 'latest_positions') {
+                        console.log('Dernières positions :', data);
+                    }
+                    else if (messageType === 'trajectory_cleared') {
+                        console.log('Trajectoire effacée :', data);
+                        showNotification(data.message, 'info');
+                        clearRealtimeTrajectory(data.device_id || 'all');
+                    }
+                    else if (messageType === 'method_changed') {
+                        console.log('Algorithme modifié :', data);
+                        showNotification(data.message, 'info');
+                    }
+                } catch (e) {
+                    console.error("Erreur lors du traitement du message WebSocket:", e);
+                }
+            };
+        }
+
+        // Mise à jour affichage état WebSocket
+        function updateWebSocketStatus(text, className) {
+            const wsStatus = document.getElementById('ws-status');
+            wsStatus.textContent = text;
+            wsStatus.className = className;
+        }
+
+        // Mise à jour position dispositif temps réel
+        function updateRealtimeDevicePosition(data) {
+            const deviceId = data.device_id;
+            const lat = data.location.latitude;
+            const lng = data.location.longitude;
+            const confidence = data.confidence;
+            const method = data.method;
+            const timestamp = data.timestamp;
+            const apCount = data.ap_count;
+            const totalAps = data.total_aps;
+
+            // Mise à jour dispositifs actifs
+            activeDevices[deviceId] = {
+                lastUpdate: new Date().toISOString(),
+                position: { lat, lng },
+                confidence: confidence,
+                apCount: apCount
+            };
+
+            // Mise à jour affichage dispositifs actifs
+            updateActiveDevicesDisplay();
+
+            // Mise à jour infos dispositif TR
+            const deviceInfoDiv = document.getElementById('realtime-device-info');
+            deviceInfoDiv.innerHTML = `
+                <div class="row">
+                    <div class="col-md-6">
+                        <p><strong>ID Dispositif :</strong> ${deviceId}</p>
+                        <p><strong>Position :</strong> ${lat.toFixed(6)}, ${lng.toFixed(6)}</p>
+                        <p><strong>Algorithme :</strong> ${method}</p>
+                    </div>
+                    <div class="col-md-6">
+                        <p><strong>Confiance :</strong> ${(confidence * 100).toFixed(1)}%</p>
+                        <p><strong>Nombre AP :</strong> ${apCount}/${totalAps}</p>
+                        <p><strong>Mise à jour :</strong> ${new Date(timestamp).toLocaleTimeString()}</p>
+                    </div>
+                </div>
+            `;
+
+            // Ajout historique localisation
+            locationHistory.push({
+                deviceId: deviceId,
+                timestamp: new Date(),
+                confidence: confidence
+            });
+
+            // Limiter longueur historique
+            if (locationHistory.length > 1000) {
+                locationHistory = locationHistory.slice(-1000);
+            }
+
+            // Mise à jour statistiques
+            updateStatistics();
+
+            // Mise à jour ou création marqueur dispositif
+            if (realtimeDeviceMarkers[deviceId]) {
+                realtimeDeviceMarkers[deviceId].setLatLng([lat, lng]);
+            } else {
+                const markerColor = getConfidenceColor(confidence);
+                realtimeDeviceMarkers[deviceId] = L.marker([lat, lng], {
+                    icon: L.divIcon({
+                        className: 'realtime-device-marker',
+                        html: `<div style="background-color: ${markerColor};">
+                                 <i class="fas fa-mobile-alt"></i>
+                               </div>`,
+                        iconSize: [30, 30]
+                    })
+                }).addTo(map);
+
+                realtimeDeviceMarkers[deviceId].bindPopup(`
+                    <strong>Dispositif TR : ${deviceId}</strong><br>
+                    Position : ${lat.toFixed(6)}, ${lng.toFixed(6)}<br>
+                    Algo : ${method}<br>
+                    Confiance : ${(confidence * 100).toFixed(1)}%<br>
+                    AP : ${apCount}/${totalAps}<br>
+                    Heure : ${new Date(timestamp).toLocaleTimeString()}
+                `);
+            }
+
+            // Ajout à la trajectoire
+            if (showRealtimeTrajectory) {
+                if (!realtimeDeviceTrajectories[deviceId]) {
+                    realtimeDeviceTrajectories[deviceId] = [];
+                }
+
+                realtimeDeviceTrajectories[deviceId].push([lat, lng]);
+
+                // Limiter longueur trajectoire
+                if (realtimeDeviceTrajectories[deviceId].length > 50) {
+                    realtimeDeviceTrajectories[deviceId] = realtimeDeviceTrajectories[deviceId].slice(-50);
+                }
+
+                // Mise à jour ligne trajectoire
+                updateRealtimeTrajectory(deviceId);
+            }
+
+            // Mise à jour nombre points trajectoire
+            updateTrajectoryCount();
+        }
+
+        // Mise à jour trajectoire dispositif TR
+        function updateRealtimeTrajectory(deviceId) {
+            const trajectory = realtimeDeviceTrajectories[deviceId];
+
+            if (trajectory.length >= 2) {
+                // Supprimer ancienne ligne
+                if (realtimeTrajectoryPolylines[deviceId]) {
+                    map.removeLayer(realtimeTrajectoryPolylines[deviceId]);
+                }
+
+                // Créer nouvelle ligne
+                realtimeTrajectoryPolylines[deviceId] = L.polyline(trajectory, {
+                    color: '#9d4edd', // Violet
+                    weight: 3,
+                    opacity: 0.7,
+                    className: 'realtime-trajectory'
+                }).addTo(map);
+            }
+        }
+
+        // Effacer trajectoire TR
+        function clearRealtimeTrajectory(deviceId) {
+            if (deviceId === 'all') {
+                // Effacer toutes
+                Object.keys(realtimeTrajectoryPolylines).forEach(id => {
+                    map.removeLayer(realtimeTrajectoryPolylines[id]);
+                });
+                realtimeTrajectoryPolylines = {};
+                realtimeDeviceTrajectories = {};
+            } else if (realtimeTrajectoryPolylines[deviceId]) {
+                // Effacer spécifique
+                map.removeLayer(realtimeTrajectoryPolylines[deviceId]);
+                delete realtimeTrajectoryPolylines[deviceId];
+                delete realtimeDeviceTrajectories[deviceId];
+            }
+
+            updateTrajectoryCount();
+        }
+
+        // Mise à jour affichage liste dispositifs actifs
+        function updateActiveDevicesDisplay() {
+            const activeDevicesCount = Object.keys(activeDevices).length;
+            document.getElementById('active-devices').textContent = activeDevicesCount;
+
+            const activeDevicesList = document.getElementById('active-devices-list');
+
+            if (activeDevicesCount === 0) {
+                activeDevicesList.innerHTML = '<p class="text-muted">Aucun dispositif actif</p>';
+                return;
+            }
+
+            let html = '';
+            Object.entries(activeDevices).forEach(([deviceId, info]) => {
+                const lastUpdate = new Date(info.lastUpdate).toLocaleTimeString();
+                const confidencePercent = (info.confidence * 100).toFixed(1);
+
+                html += `
+                    <div class="mb-2 p-2 border rounded">
+                        <strong>${deviceId}</strong><br>
+                        <small>Confiance : ${confidencePercent}%</small><br>
+                        <small>Nombre AP : ${info.apCount || 0}</small><br>
+                        <small>Dernière MAJ : ${lastUpdate}</small>
+                    </div>
+                `;
+            });
+
+            activeDevicesList.innerHTML = html;
+        }
+
+        // Mise à jour liste dispositifs actifs
+        function updateActiveDevicesList(data) {
+            // Fusionner nouvelles données
+            if (data.devices) {
+                Object.assign(activeDevices, data.devices);
+                updateActiveDevicesDisplay();
+            }
+        }
+
+        // Mise à jour statistiques
+        function updateStatistics() {
+            // Mise à jour total localisations
+            document.getElementById('total-locations').textContent = locationHistory.length;
+
+            // Calcul localisations 5 dernières minutes
+            const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
+            const recentLocations = locationHistory.filter(entry =>
+                new Date(entry.timestamp) > fiveMinutesAgo
+            ).length;
+            document.getElementById('recent-locations').textContent = recentLocations;
+
+            // Calcul confiance moyenne
+            if (locationHistory.length > 0) {
+                const totalConfidence = locationHistory.reduce((sum, entry) =>
+                    sum + (entry.confidence || 0), 0);
+                const avgConfidence = totalConfidence / locationHistory.length;
+                const avgConfidencePercent = (avgConfidence * 100).toFixed(1);
+
+                const avgConfidenceBar = document.getElementById('avg-confidence-bar');
+                avgConfidenceBar.style.width = avgConfidencePercent + '%';
+                avgConfidenceBar.textContent = avgConfidencePercent + '%';
+            }
+        }
+
+        // Obtenir couleur selon confiance
+        function getConfidenceColor(confidence) {
+            if (confidence > 0.7) return '#28a745';  // Vert
+            if (confidence > 0.4) return '#ffc107';  // Jaune
+            return '#dc3545';  // Rouge
+        }
+
+        // Afficher notification
+        function showNotification(message, type = 'info') {
+            const alertClass = type === 'error' ? 'alert-danger' :
+                             type === 'success' ? 'alert-success' : 'alert-info';
+
+            const alertDiv = document.createElement('div');
+            alertDiv.className = `alert ${alertClass} alert-dismissible fade show position-fixed`;
+            alertDiv.style.cssText = 'top: 20px; right: 20px; z-index: 1050; min-width: 300px;';
+            alertDiv.innerHTML = `
+                ${message}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            `;
+
+            document.body.appendChild(alertDiv);
+
+            setTimeout(() => {
+                if (alertDiv.parentNode) {
+                    alertDiv.remove();
+                }
+            }, 3000);
+        }
+
+        // Mise à jour nombre points trajectoire
+        function updateTrajectoryCount() {
+            let totalPoints = 0;
+
+            // Points trajectoire manuelle
+            totalPoints += devicePath.length;
+
+            // Points trajectoire TR
+            Object.values(realtimeDeviceTrajectories).forEach(traj => {
+                totalPoints += traj.length;
+            });
+
+            document.getElementById('trajectory-count').textContent = totalPoints;
+        }
+
+        // ============ Fonctionnalités existantes ============
+
+        // Charger état système
+        async function loadSystemStats() {
+            try {
+                const response = await fetch('/api/system-stats');
+                const data = await response.json();
+
+                if (data.success) {
+                    document.getElementById('ap-count').textContent = data.ap_count;
+                    document.getElementById('system-status').textContent = data.system_status;
+                    document.getElementById('db-ap-count').textContent = data.ap_count;
+
+                    // Centrer carte sur cluster AP
+                    map.setView([data.center.latitude, data.center.longitude], 16);
+                }
+            } catch (error) {
+                console.error('Échec chargement état système :', error);
+            }
+        }
+
+        // Charger AP sur carte et liste
+        async function loadAPsToMap() {
+            try {
+                const response = await fetch('/api/aps');
+                const data = await response.json();
+
+                if (data.success && data.aps && data.aps.length > 0) {
+                    // Effacer marqueurs AP précédents
+                    apMarkers.forEach(marker => map.removeLayer(marker));
+                    apMarkers = [];
+
+                    // Remplir tableau AP
+                    const tableBody = document.getElementById('ap-list-body');
+                    tableBody.innerHTML = '';
+
+                    // Ajouter marqueurs AP et lignes tableau
+                    data.aps.forEach((ap, index) => {
+                        // Ajouter marqueur AP sur carte
+                        const marker = L.marker([ap.latitude, ap.longitude], {
+                            icon: L.divIcon({
+                                className: 'ap-marker',
+                                html: `<div style="background-color: #28a745; color: white; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white;">
+                                         <i class="fas fa-wifi"></i>
+                                       </div>`,
+                                iconSize: [24, 24]
+                            })
+                        }).addTo(map);
+
+                        marker.bindPopup(`
+                            <strong>${ap.mac}</strong><br>
+                            Lat : ${ap.latitude.toFixed(6)}<br>
+                            Lon : ${ap.longitude.toFixed(6)}<br>
+                            RSSI Moy : ${ap.avg_rssi.toFixed(1)} dBm
+                        `);
+
+                        apMarkers.push(marker);
+
+                        // Ajouter AP au tableau
+                        const row = document.createElement('tr');
+
+                        // Couleur selon RSSI
+                        let rssiClass = 'text-danger';
+                        if (ap.avg_rssi > -60) rssiClass = 'text-success';
+                        else if (ap.avg_rssi > -70) rssiClass = 'text-warning';
+
+                        row.innerHTML = `
+                            <td><small>${ap.mac}</small></td>
+                            <td>${ap.latitude.toFixed(6)}</td>
+                            <td>${ap.longitude.toFixed(6)}</td>
+                            <td class="${rssiClass}">${ap.avg_rssi.toFixed(1)}</td>
+                            <td>
+                                <button class="btn btn-sm btn-outline-primary use-ap-btn" data-mac="${ap.mac}">
+                                    Utiliser
+                                </button>
+                            </td>
+                        `;
+
+                        tableBody.appendChild(row);
+                    });
+
+                    // Événement bouton "Utiliser"
+                    document.querySelectorAll('.use-ap-btn').forEach(btn => {
+                        btn.addEventListener('click', function() {
+                            const mac = this.getAttribute('data-mac');
+                            addAPToInput(mac);
+                        });
+                    });
+                }
+            } catch (error) {
+                console.error('Échec chargement AP :', error);
+            }
+        }
+
+        // Ajouter AP à l'entrée
+        function addAPToInput(mac) {
+            const textarea = document.getElementById('ap-scan-input');
+            let currentText = textarea.value.trim();
+
+            // Parser JSON existant
+            let apData = {};
+            if (currentText && currentText !== '') {
+                try {
+                    apData = JSON.parse(currentText);
+                } catch (e) {
+                    // Si JSON invalide, recommencer
+                    apData = {};
+                }
+            }
+
+            // Ajouter ou mettre à jour AP (RSSI aléatoire entre -50 et -80)
+            const randomRssi = -Math.floor(Math.random() * 31) - 50;
+            apData[mac] = randomRssi;
+
+            // Mettre à jour zone texte
+            textarea.value = JSON.stringify(apData, null, 2);
+        }
+
+        // Charger données test
+        async function loadTestData() {
+            try {
+                const response = await fetch('/api/test-data');
+                const data = await response.json();
+
+                if (data.success && data.test_scan_data) {
+                    // Mettre à jour zone texte
+                    document.getElementById('ap-scan-input').value = JSON.stringify(data.test_scan_data, null, 2);
+                }
+            } catch (error) {
+                console.error('Échec chargement données test :', error);
+            }
+        }
+
+        // Localisation Dispositif (CORRIGÉ : Ordre de dessin pour éviter masquage trajectoire)
+        async function locateDevice() {
+            const apScanText = document.getElementById('ap-scan-input').value.trim();
+            const method = document.getElementById('locate-method').value;
+
+            if (!apScanText) {
+                alert('Veuillez entrer les données de scan AP');
+                return;
+            }
+
+            // Parser données scan AP
+            let apScanData;
+            try {
+                apScanData = JSON.parse(apScanText);
+            } catch (e) {
+                alert('Format données scan AP incorrect, doit être un JSON valide');
+                return;
+            }
+
+            // Afficher chargement
+            document.getElementById('loading').classList.add('show');
+            document.getElementById('device-location-result').innerHTML = '';
+
+            // Effacer marqueur précédent (ne pas effacer trajectoire pour continuité)
+            if (deviceMarker) {
+                map.removeLayer(deviceMarker);
+                deviceMarker = null;
+            }
+
+            try {
+                // Envoyer requête localisation
+                const response = await fetch('/api/locate-device', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        ap_scan: apScanData,
+                        method: method
+                    })
+                });
+
+                const data = await response.json();
+
+                // Cacher chargement
+                document.getElementById('loading').classList.remove('show');
+
+                if (data.success) {
+                    const result = data.result;
+
+                    // Afficher résultat
+                    displayResult(result);
+
+                    // 1. Dessiner visualisation d'abord (couche inférieure)
+                    if (result.visualization) {
+                        drawLocalizationVisualization(result.visualization);
+                    }
+
+                    // 2. Marquer position dispositif
+                    addDeviceMarker(result.latitude, result.longitude, result.confidence);
+
+                    // 3. Ajouter trajectoire (couche supérieure)
+                    addToDevicePath(result.latitude, result.longitude);
+
+                    // Centrer carte
+                    map.setView([result.latitude, result.longitude], 17);
+
+                } else {
+                    document.getElementById('device-location-result').innerHTML = `
+                        <div class="alert alert-danger">
+                            <h5><i class="fas fa-exclamation-triangle"></i> Échec Localisation</h5>
+                            <p>${data.error}</p>
+                            <p>Assurez-vous que les AP entrés sont dans la base de données.</p>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                document.getElementById('loading').classList.remove('show');
+                document.getElementById('device-location-result').innerHTML = `
+                    <div class="alert alert-danger">
+                        <h5><i class="fas fa-exclamation-triangle"></i> Erreur Réseau</h5>
+                        <p>Veuillez vérifier votre connexion et l'état du serveur.</p>
+                    </div>
+                `;
+                console.error('Échec localisation :', error);
+            }
+        }
+
+        // Afficher résultat localisation
+        function displayResult(result) {
+            // Couleur confiance
+            let confidenceColor = 'danger';
+            if (result.confidence > 0.7) confidenceColor = 'success';
+            else if (result.confidence > 0.4) confidenceColor = 'warning';
+
+            // Pourcentage confiance
+            const confidencePercent = (result.confidence * 100).toFixed(1);
+
+            let nearestApHtml = '';
+            if (result.nearest_ap) {
+                nearestApHtml = `
+                    <div class="mt-3">
+                        <h6><i class="fas fa-wifi"></i> AP le plus proche</h6>
+                        <p><strong>${result.nearest_ap.mac}</strong></p>
+                        <p>Distance : ${result.nearest_ap.distance_meters.toFixed(1)} mètres</p>
+                    </div>
+                `;
+            }
+
+            document.getElementById('device-location-result').innerHTML = `
+                <div class="result-box">
+                    <h5><i class="fas fa-check-circle text-success"></i> Localisation Réussie</h5>
+
+                    <div class="row mt-3">
+                        <div class="col-md-6">
+                            <p><strong>Position Dispositif :</strong></p>
+                            <p>Lat : ${result.latitude.toFixed(6)}</p>
+                            <p>Lon : ${result.longitude.toFixed(6)}</p>
+                        </div>
+                        <div class="col-md-6">
+                            <p><strong>Infos Localisation :</strong></p>
+                            <p>Algo : ${result.method}</p>
+                            <p>AP Valides : ${result.valid_ap_count}/${result.total_ap_count}</p>
+                        </div>
+                    </div>
+
+                    <div class="mt-3">
+                        <p><strong>Confiance :</strong>
+                            <span class="badge bg-${confidenceColor}">${confidencePercent}%</span>
+                        </p>
+                        <div class="confidence-bar">
+                            <div class="confidence-fill bg-${confidenceColor}" style="width: ${confidencePercent}%"></div>
+                        </div>
+                    </div>
+
+                    ${nearestApHtml}
+
+                    <div class="mt-3">
+                        <button class="btn btn-sm btn-outline-primary" onclick="centerMap(${result.latitude}, ${result.longitude})">
+                            <i class="fas fa-map-marker-alt"></i> Centrer sur la carte
+                        </button>
+                        <button class="btn btn-sm btn-outline-secondary" onclick="clearDevicePath()">
+                            <i class="fas fa-trash-alt"></i> Effacer trajectoire
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Ajouter marqueur dispositif sur carte
+        function addDeviceMarker(lat, lon, confidence) {
+            // Enlever marqueur précédent
+            if (deviceMarker) {
+                map.removeLayer(deviceMarker);
+            }
+
+            // Couleur selon confiance
+            let markerColor = '#dc3545'; // Rouge
+            if (confidence > 0.7) markerColor = '#28a745'; // Vert
+            else if (confidence > 0.4) markerColor = '#ffc107'; // Jaune
+
+            // Ajouter marqueur
+            deviceMarker = L.marker([lat, lon], {
+                icon: L.divIcon({
+                    className: 'device-marker',
+                    html: `<div style="background-color: ${markerColor}; color: white; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 3px solid white; box-shadow: 0 0 10px rgba(0,0,0,0.3);">
+                             <i class="fas fa-mobile-alt"></i>
+                           </div>`,
+                    iconSize: [36, 36]
+                })
+            }).addTo(map);
+
+            deviceMarker.bindPopup(`
+                <strong>Position Dispositif</strong><br>
+                Lat : ${lat.toFixed(6)}<br>
+                Lon : ${lon.toFixed(6)}<br>
+                Confiance : ${(confidence * 100).toFixed(1)}%
+            `).openPopup();
+        }
+
+        // Ajouter à la trajectoire dispositif
+        function addToDevicePath(lat, lon) {
+            // Ajouter nouveau point
+            devicePath.push([lat, lon]);
+
+            // Limiter longueur
+            if (devicePath.length > 20) {
+                devicePath.shift();
+            }
+
+            // Mettre à jour ligne
+            updateDevicePath();
+        }
+
+        // Mettre à jour trajectoire dispositif (CORRIGÉ : bringToFront)
+        function updateDevicePath() {
+            // Enlever ligne précédente
+            if (pathPolyline) {
+                map.removeLayer(pathPolyline);
+            }
+
+            // Vérifier interrupteur global
+            if (typeof showAllTrajectories !== 'undefined' && !showAllTrajectories) {
+                return;
+            }
+
+            // Si au moins 2 points, dessiner ligne
+            if (devicePath.length >= 2) {
+                pathPolyline = L.polyline(devicePath, {
+                    color: '#007bff',
+                    weight: 4,     // Plus épais
+                    opacity: 0.9   // Plus visible
+                }).addTo(map);
+
+                // Mettre au premier plan
+                pathPolyline.bringToFront();
+            }
+
+            // Mettre à jour compteur
+            updateTrajectoryCount();
+        }
+
+        // Effacer trajectoire dispositif
+        function clearDevicePath() {
+            devicePath = [];
+
+            if (pathPolyline) {
+                map.removeLayer(pathPolyline);
+                pathPolyline = null;
+            }
+
+            updateTrajectoryCount();
+        }
+
+        // Centrer carte
+        function centerMap(lat, lon) {
+            if (map) {
+                map.setView([lat, lon], 17);
+            }
+        }
+
+        // Afficher tous les AP
+        function showAllAPs() {
+            loadAPsToMap();
+        }
+
+        // ================ Fonctions de Visualisation ================
+
+        // Dessiner visualisation localisation
+        function drawLocalizationVisualization(visualizationData) {
+            // Effacer éléments précédents
+            clearVisualization();
+
+            if (!visualizationData) return;
+
+            // Dessiner points AP
+            if (document.getElementById('show-aps').checked) {
+                visualizationData.ap_points.forEach(ap => {
+                    const marker = L.marker([ap.latitude, ap.longitude], {
+                        icon: L.divIcon({
+                            className: 'ap-marker',
+                            html: `<div style="background-color: #28a745; color: white; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white;">
+                                     <i class="fas fa-wifi"></i>
+                                   </div>`,
+                            iconSize: [24, 24]
+                        })
+                    }).addTo(map);
+
+                    marker.bindPopup(`
+                        <strong>${ap.mac}</strong><br>
+                        Distance : ${ap.distance.toFixed(1)}m<br>
+                        RSSI : ${ap.rssi} dBm
+                    `);
+
+                    apMarkers.push(marker);
+                });
+            }
+
+            // Dessiner cercles distance
+            if (document.getElementById('show-circles').checked && visualizationData.circles) {
+                visualizationData.circles.forEach(circle => {
+                    // Cercle plein
+                    const circleLayer = L.circle([circle.center.latitude, circle.center.longitude], {
+                        color: '#ff6b6b',
+                        fillColor: '#ff6b6b',
+                        fillOpacity: 0.1,
+                        radius: circle.radius
+                    }).addTo(map);
+
+                    // Bordure cercle
+                    const circleRing = L.circle([circle.center.latitude, circle.center.longitude], {
+                        color: '#ff6b6b',
+                        fillColor: '#ff6b6b',
+                        fillOpacity: 0,
+                        weight: 2,
+                        radius: circle.radius
+                    }).addTo(map);
+
+                    circleRing.bindPopup(`Distance estimée : ${circle.radius.toFixed(1)}m`);
+
+                    apCircles.push(circleLayer);
+                    apCircles.push(circleRing);
+                });
+            }
+
+            // Dessiner position dispositif
+            if (document.getElementById('show-device').checked) {
+                const devicePos = visualizationData.device_position;
+                addDeviceMarker(devicePos.latitude, devicePos.longitude, 0.8);
+            }
+
+            // Dessiner zone intersection
+            if (document.getElementById('show-intersection').checked && visualizationData.circles && visualizationData.circles.length >= 3) {
+                drawIntersectionArea(visualizationData.circles);
+            }
+
+            // Afficher contrôles
+            document.getElementById('visualization-controls').style.display = 'block';
+        }
+
+        // Dessiner zone intersection
+        function drawIntersectionArea(circles) {
+            if (!circles || circles.length < 3) return;
+
+            // Méthode simplifiée : Enveloppe convexe des points
+            const points = [];
+
+            circles.forEach(circle => {
+                if (circle.points && circle.points.length > 0) {
+                    circle.points.forEach(point => {
+                        points.push([point.latitude, point.longitude]);
+                    });
+                }
+            });
+
+            if (points.length > 0) {
+                const hullPoints = calculateConvexHull(points);
+
+                if (hullPoints.length >= 3) {
+                    const polygon = L.polygon(hullPoints, {
+                        color: '#007bff',
+                        fillColor: '#007bff',
+                        fillOpacity: 0.2,
+                        weight: 2
+                    }).addTo(map);
+
+                    polygon.bindPopup('Zone Intersection');
+                    intersectionPolygons.push(polygon);
+                }
+            }
+        }
+
+        // Algorithme Graham Scan
+        function calculateConvexHull(points) {
+            if (points.length < 3) return points;
+
+            let minY = Infinity;
+            let minIndex = 0;
+
+            points.forEach((point, index) => {
+                if (point[0] < minY) {
+                    minY = point[0];
+                    minIndex = index;
+                }
+            });
+
+            [points[0], points[minIndex]] = [points[minIndex], points[0]];
+
+            const pivot = points[0];
+            points.sort((a, b) => {
+                const angleA = Math.atan2(a[0] - pivot[0], a[1] - pivot[1]);
+                const angleB = Math.atan2(b[0] - pivot[0], b[1] - pivot[1]);
+                return angleA - angleB;
+            });
+
+            const hull = [points[0], points[1]];
+
+            for (let i = 2; i < points.length; i++) {
+                while (hull.length >= 2 &&
+                       crossProduct(hull[hull.length-2], hull[hull.length-1], points[i]) <= 0) {
+                    hull.pop();
+                }
+                hull.push(points[i]);
+            }
+
+            return hull;
+        }
+
+        function crossProduct(o, a, b) {
+            return (a[1] - o[1]) * (b[0] - o[0]) - (a[0] - o[0]) * (b[1] - o[1]);
+        }
+
+        // Effacer visualisation
+        function clearVisualization() {
+            apMarkers.forEach(marker => map.removeLayer(marker));
+            apMarkers = [];
+
+            apCircles.forEach(circle => map.removeLayer(circle));
+            apCircles = [];
+
+            intersectionPolygons.forEach(polygon => map.removeLayer(polygon));
+            intersectionPolygons = [];
+        }
+
+        // ============ Nouvelles fonctions de contrôle TR ============
+
+        // Effacer toutes trajectoires TR
+        function clearAllRealtimeTrajectories() {
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({type: 'clear_trajectory', device_id: 'all'}));
+            } else {
+                clearRealtimeTrajectory('all');
+                showNotification('Toutes les trajectoires TR effacées', 'info');
+            }
+        }
+
+        // Basculer affichage toutes trajectoires
+        function toggleAllTrajectories() {
+            showAllTrajectories = !showAllTrajectories;
+
+            // Trajectoire manuelle
+            if (pathPolyline) {
+                if (showAllTrajectories) {
+                    map.addLayer(pathPolyline);
+                } else {
+                    map.removeLayer(pathPolyline);
+                }
+            }
+
+            // Trajectoires TR
+            Object.values(realtimeTrajectoryPolylines).forEach(polyline => {
+                if (showAllTrajectories) {
+                    map.addLayer(polyline);
+                } else {
+                    map.removeLayer(polyline);
+                }
+            });
+
+            const button = document.getElementById('toggle-all-trajectories');
+            button.innerHTML = showAllTrajectories ?
+                '<i class="fas fa-eye-slash"></i> Masquer Trajectoires' :
+                '<i class="fas fa-eye"></i> Afficher Trajectoires';
+        }
+
+        // Centrer sur dispositif TR
+        function centerToRealtimeDevice() {
+            const devices = Object.keys(realtimeDeviceMarkers);
+            if (devices.length > 0) {
+                const firstDevice = realtimeDeviceMarkers[devices[0]];
+                const latlng = firstDevice.getLatLng();
+                map.setView(latlng, 17);
+                showNotification(`Centré sur : ${devices[0]}`, 'info');
+            } else {
+                showNotification('Aucun dispositif TR à centrer', 'warning');
+            }
+        }
+
+        // Basculer affichage trajectoire TR
+        function toggleRealtimeTrajectory() {
+            showRealtimeTrajectory = !showRealtimeTrajectory;
+            const checkbox = document.getElementById('show-realtime-trajectory');
+            checkbox.checked = showRealtimeTrajectory;
+
+            Object.values(realtimeTrajectoryPolylines).forEach(polyline => {
+                if (showRealtimeTrajectory) {
+                    map.addLayer(polyline);
+                } else {
+                    map.removeLayer(polyline);
+                }
+            });
+        }
+
+        // Définir algorithme TR
+        function setRealtimeMethod() {
+            const method = document.getElementById('realtime-method').value;
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({type: 'set_method', method: method}));
+            } else {
+                showNotification('WebSocket non connecté, impossible de définir l\'algo', 'warning');
+            }
+        }
+
+        // Initialisation page chargée
+        document.addEventListener('DOMContentLoaded', function() {
+            initMap();
+            connectWebSocket();
+            loadSystemStats();
+            loadAPsToMap();
+
+            // Événements boutons
+            document.getElementById('locate-device-btn').addEventListener('click', locateDevice);
+            document.getElementById('load-test-data').addEventListener('click', loadTestData);
+            document.getElementById('show-aps-btn').addEventListener('click', showAllAPs);
+
+            // Événement touche Entrée
+            document.getElementById('ap-scan-input').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter' && e.ctrlKey) {
+                    locateDevice();
+                }
+            });
+
+            // Événements contrôle TR
+            document.getElementById('clear-realtime-trajectory').addEventListener('click', clearAllRealtimeTrajectories);
+            document.getElementById('toggle-all-trajectories').addEventListener('click', toggleAllTrajectories);
+            document.getElementById('center-to-realtime').addEventListener('click', centerToRealtimeDevice);
+            document.getElementById('show-realtime-trajectory').addEventListener('change', toggleRealtimeTrajectory);
+            document.getElementById('realtime-method').addEventListener('change', setRealtimeMethod);
+
+            setTimeout(loadTestData, 1000);
+
+            // Actualisation périodique
+            setInterval(() => {
+                if (socket && socket.readyState === WebSocket.OPEN) {
+                    socket.send(JSON.stringify({type: 'get_active_devices'}));
+                }
+            }, 5000);
+
+            // Actualisation stats système
+            setInterval(async () => {
+                try {
+                    const response = await fetch('/api/system-stats');
+                    const data = await response.json();
+                    if (data.success) {
+                        document.getElementById('ap-count').textContent = data.ap_count;
+                        document.getElementById('system-status').textContent = data.system_status;
+
+                        if (data.realtime_stats) {
+                            document.getElementById('active-devices').textContent =
+                                data.realtime_stats.active_devices || 0;
+                        }
+                    }
+                } catch (error) {
+                    console.error('Erreur stats système :', error);
+                }
+            }, 10000);
+        });
+    </script>
+</body>
+</html>

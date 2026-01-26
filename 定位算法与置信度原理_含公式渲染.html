@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>定位算法原理与置信度计算原理</title>
+
+  <!-- MathJax for LaTeX rendering -->
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['\\(','\\)']], displayMath: [['\\[','\\]']] },
+      svg: { fontCache: 'global' }
+    };
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+
+  <style>
+    body{
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+                   Arial, "Noto Sans", "Liberation Sans", sans-serif, "Apple Color Emoji",
+                   "Segoe UI Emoji";
+      line-height: 1.7;
+      margin: 24px;
+      color: #111;
+      background: #fff;
+    }
+    h1,h2,h3{
+      line-height: 1.25;
+      margin: 1.2em 0 0.6em;
+    }
+    h1{ font-size: 1.9rem; }
+    h2{ font-size: 1.45rem; border-bottom: 1px solid #eee; padding-bottom: .3em;}
+    h3{ font-size: 1.2rem; }
+    code, pre{
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      background: #f6f8fa;
+      border-radius: 6px;
+    }
+    pre{
+      padding: 12px 14px;
+      overflow-x: auto;
+      border: 1px solid #eee;
+    }
+    code{
+      padding: 2px 6px;
+      border: 1px solid #eee;
+    }
+    table{
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+      font-size: 0.98rem;
+    }
+    th, td{
+      border: 1px solid #e6e6e6;
+      padding: 8px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th{
+      background: #fafafa;
+      font-weight: 600;
+    }
+    blockquote{
+      margin: 12px 0;
+      padding: 10px 14px;
+      border-left: 4px solid #ddd;
+      background: #fafafa;
+      color: #333;
+    }
+    .note{
+      padding: 10px 14px;
+      background: #fff9e6;
+      border: 1px solid #ffe4a3;
+      border-radius: 8px;
+      margin: 12px 0;
+    }
+    .ok { color: #0a7a28; font-weight: 600; }
+    .bad { color: #b00020; font-weight: 600; }
+  </style>
+</head>
+
+<body>
+
+<h1>详细解释定位算法原理和置信度计算原理</h1>
+
+<hr/>
+
+<h2>1. 定位算法整体思想：从“WiFi 信号”推导“空间位置”</h2>
+
+<p>系统输入是 ESP32 扫描到的一组 WiFi AP：</p>
+
+<ul>
+  <li><strong>MAC 地址</strong>：识别 AP（用于查数据库得到 AP 坐标）</li>
+  <li><strong>RSSI</strong>：信号强度（用于估算距离）</li>
+</ul>
+
+<p>Python 后端定位模块的关键流程是：</p>
+
+<ol>
+  <li>用 MAC 去查 AP 数据库，得到每个 AP 的真实坐标（经纬度）</li>
+  <li>把 RSSI 转换为「估计距离」</li>
+  <li>依据 “多个 AP 的坐标 + 多个估计距离” 计算设备坐标</li>
+</ol>
+
+<p>代码中的核心算法模块是 <code>DeviceLocalizer</code>，并提供两种算法：</p>
+
+<ul>
+  <li><strong>加权质心（weighted centroid）</strong></li>
+  <li><strong>三边测量（trilateration）</strong></li>
+</ul>
+
+<p>当 AP 数量不足 3 个时，会自动回退到加权质心算法。</p>
+
+<hr/>
+
+<h2>2. RSSI → 距离：对数距离路径损耗模型（Log-distance Path Loss Model）</h2>
+
+<h3>2.1 为什么需要这个模型？</h3>
+
+<p>WiFi RSSI 的物理意义是：<br/>
+<strong>信号越强（RSSI 越接近 0） → 距离越近</strong><br/>
+但 RSSI 不是距离，需要用传播模型把它转换成距离估计。</p>
+
+<h3>2.2 模型公式（与你的代码一致）</h3>
+
+<p>你的系统使用经典的对数距离模型：</p>
+
+<p>\[
+RSSI = RSSI_0 - 10n\log_{10}\left(\frac{d}{d_0}\right)
+\]</p>
+
+<p>其中：</p>
+
+<ul>
+  <li>\(RSSI_0\)：参考距离 \(d_0\) 时的信号强度</li>
+  <li>\(n\)：路径损耗指数（室内一般 2~4）</li>
+</ul>
+
+<p>把公式反解得到距离：</p>
+
+<p>\[
+d = d_0 \cdot 10^{\frac{RSSI_0 - RSSI}{10n}}
+\]</p>
+
+<p>代码实现就在 <code>rssi_to_distance(rssi)</code> 中：</p>
+
+<ul>
+  <li>你的默认参数是：
+    <ul>
+      <li><code>path_loss_exponent = 3.0</code></li>
+      <li><code>reference_rssi = -30</code></li>
+      <li><code>reference_distance = 1.0</code> 米</li>
+    </ul>
+  </li>
+  <li>并且限制最大距离为 <strong>100 米</strong>，避免 RSSI 太弱时距离无限增大导致算法发散。</li>
+</ul>
+
+<div class="note">
+  <span class="ok">✅ 工程意义：</span>
+  这个距离不是“真实距离”，而是一个“约束量”，主要用于确定设备大致落在多个 AP 的“交叠区域”中。
+</div>
+
+<hr/>
+
+<h2>3. 算法一：加权质心定位（Weighted Centroid Localization）</h2>
+
+<h3>3.1 核心思想</h3>
+
+<p>如果我们知道设备在多个 AP 附近，那么设备位置可以近似为这些 AP 坐标的“加权平均”。</p>
+
+<p>权重的设计原则：</p>
+
+<ul>
+  <li><strong>距离越近 → 权重越大</strong></li>
+  <li><strong>信号越强（RSSI 越大） → 距离越近 → 权重越大</strong></li>
+</ul>
+
+<p>你代码里使用的是：</p>
+
+<p>\[
+w_i = \frac{1}{d_i + \epsilon}
+\]</p>
+
+<p>其中 \(\epsilon = 0.001\) 防止除零。</p>
+
+<h3>3.2 位置估计公式</h3>
+
+<p>设备位置估计为：</p>
+
+<p>\[
+Lat = \frac{\sum w_i \cdot Lat_i}{\sum w_i}, \quad
+Lon = \frac{\sum w_i \cdot Lon_i}{\sum w_i}
+\]</p>
+
+<p>代码实现就在 <code>weighted_centroid_localization()</code>：</p>
+
+<ul>
+  <li>遍历每个 AP，查数据库得到 <code>lat/lon</code></li>
+  <li>RSSI → distance</li>
+  <li>计算 weight = 1/(distance+0.001)</li>
+  <li>叠加 weighted_lat / weighted_lon</li>
+  <li>最后除以 total_weight 得到估计坐标</li>
+</ul>
+
+<h3>3.3 优点与缺点（讲解可用）</h3>
+
+<p><span class="ok">✅ 优点</span></p>
+<ul>
+  <li>AP ≥ 1 就可输出位置（非常稳定）</li>
+  <li>不依赖优化算法，不会“解不出来”</li>
+</ul>
+
+<p><span class="bad">❌ 缺点</span></p>
+<ul>
+  <li>本质是平均值，会偏向信号最强 AP</li>
+  <li>如果 AP 分布不均匀，会产生明显偏移</li>
+</ul>
+
+<hr/>
+
+<h2>4. 算法二：三边测量（Trilateration with Nonlinear Least Squares）</h2>
+
+<h3>4.1 为什么需要三边测量？</h3>
+
+<p>加权质心只是“近似平均”，如果你有 3 个以上 AP，并且每个 AP 都能估算距离，那么理论上设备位置应该满足：</p>
+
+<ul>
+  <li>到 AP1 的距离 ≈ d1</li>
+  <li>到 AP2 的距离 ≈ d2</li>
+  <li>到 AP3 的距离 ≈ d3</li>
+</ul>
+
+<p>这就是经典的“三个圆交点定位问题”。</p>
+
+<h3>4.2 现实问题：RSSI 距离不精确 → 圆不可能精确相交</h3>
+
+<p>因此不能直接求交点，工程上常用办法是：</p>
+
+<p><span class="ok">✅ 找一个点，使它到每个 AP 的距离尽量接近估算距离</span><br/>
+这就是最小二乘优化：</p>
+
+<p>\[
+\min_{(lat,lon)} \sum_{i}(dist(lat,lon,AP_i) - d_i)^2
+\]</p>
+
+<p>你的代码里定义了残差函数 residual_function：</p>
+
+<ul>
+  <li>计算当前 guess 点到 AP 的球面距离（Haversine）</li>
+  <li>residual = estimated_distance - RSSI推导距离</li>
+  <li>返回所有 residuals 数组</li>
+</ul>
+
+<p>并使用 <code>least_squares(..., method="lm")</code> 来求最优解（Levenberg–Marquardt）。</p>
+
+<h3>4.3 初始猜测策略（避免陷入局部最优）</h3>
+
+<p>优化算法需要一个初始点，你的系统使用：</p>
+
+<p><span class="ok">✅ 所有 AP 坐标的平均值</span>作为初始值：</p>
+
+<p>\[
+guess = (\bar{Lat}, \bar{Lon})
+\]</p>
+
+<p>如果没有 AP，会返回默认中心坐标 <code>[48.8461, 2.3567]</code>。</p>
+
+<h3>4.4 输出质量评估：RMSE 残差误差</h3>
+
+<p>当优化成功，你还计算了 RMSE：</p>
+
+<p>\[
+RMSE = \sqrt{\frac{1}{n}\sum residual_i^2}
+\]</p>
+
+<p>用于衡量三边测量“圆约束”是否一致。</p>
+
+<p><span class="ok">✅ RMSE 越小 → 三边约束一致 → 定位更可靠</span><br/>
+<span class="bad">❌ RMSE 很大 → RSSI 距离彼此矛盾 → 位置可能飘</span></p>
+
+<h3>4.5 失败回退机制（确保稳定）</h3>
+
+<ul>
+  <li>如果 AP &lt; 3 → 回退加权质心</li>
+  <li>如果优化失败/异常 → 回退加权质心</li>
+</ul>
+
+<p>这保证系统不会“算不出来”。</p>
+
+<hr/>
+
+<h2>5. 置信度（Confidence）计算原理：三因子评分模型</h2>
+
+<p>你代码里的 <code>calculate_confidence()</code> 返回范围 0~1 的置信度，用来表示：</p>
+
+<blockquote>“本次定位结果是否可信？”</blockquote>
+
+<p>它由三部分组成，每部分都有权重（加起来最多 1.0）：</p>
+
+<hr/>
+
+<h3>5.1 因子一：AP 数量评分（40%）</h3>
+
+<p>AP 越多，约束越多，结果越可靠。</p>
+
+<p>你采用：</p>
+
+<p>\[
+score_{count} = \min(\frac{valid\_ap\_count}{5}, 1.0) \times 0.4
+\]</p>
+
+<p>说明：</p>
+
+<ul>
+  <li>valid_ap_count=5 或以上 → 该项满分 0.4</li>
+  <li>AP=1 → 0.08</li>
+  <li>AP=3 → 0.24</li>
+</ul>
+
+<div class="note">
+  <span class="ok">✅ 工程含义：</span>
+  <strong>5 个 AP 已足够形成稳定约束，再多也不额外提高该项。</strong>
+</div>
+
+<hr/>
+
+<h3>5.2 因子二：平均 RSSI 强度评分（30%）</h3>
+
+<p>RSSI 越强说明设备距离 AP 较近、信噪比高、波动相对小，因此更可信。</p>
+
+<p>你的代码用平均 RSSI 归一化：</p>
+
+<p>\[
+score_{rssi}= \max(0,\frac{avg\_rssi + 100}{70}) \times 0.3
+\]</p>
+
+<p>解释：</p>
+
+<ul>
+  <li>当 avg_rssi = -100 → (0)/70=0 → 得分 0</li>
+  <li>当 avg_rssi = -30 → (70)/70=1 → 得分 0.3</li>
+  <li>当 avg_rssi &gt; -30 → 会超过 1，但最终 confidence 会被 clamp 到 1.0</li>
+</ul>
+
+<div class="note">
+  <span class="ok">✅ 工程意义：</span>
+  如果扫到的 AP 都很弱（比如 -90~-100），那么 RSSI 距离估计会很不稳定，置信度下降。
+</div>
+
+<hr/>
+
+<h3>5.3 因子三：信号一致性评分（30%）</h3>
+
+<p>如果多个 AP 的 RSSI 差异很大（标准差大），说明：</p>
+
+<ul>
+  <li>设备可能只靠近一个 AP，其他都很远</li>
+  <li>或扫描受到遮挡、多径影响</li>
+  <li>结果会偏向某一个 AP，定位误差更大</li>
+</ul>
+
+<p>因此你用 RSSI 标准差来惩罚不一致：</p>
+
+<p>\[
+score_{consistency}= \max(0, 1-\frac{\sigma_{rssi}}{30}) \times 0.3
+\]</p>
+
+<p>解释：</p>
+
+<ul>
+  <li>标准差 σ=0 → 满分 0.3</li>
+  <li>σ=30 → 得分变成 0</li>
+  <li>σ&gt;30 → 也会归零</li>
+</ul>
+
+<p>当 AP 只有一个时，你给了一个默认一致性分数 0.1（避免单 AP 情况置信度完全为 0）。</p>
+
+<hr/>
+
+<h3>5.4 最终置信度公式</h3>
+
+<p>最终置信度为三项相加：</p>
+
+<p>\[
+confidence = score_{count}+score_{rssi}+score_{consistency}
+\]</p>
+
+<p>并限制在 0~1。</p>
+
+<hr/>
+
+<h2>6. 为什么置信度模型这样设计？（讲解用“直观解释”）</h2>
+
+<p>你这套置信度实际上是在回答三个关键问题：</p>
+
+<h3>✅ A）有没有足够的约束？（AP 数量）</h3>
+<p>AP 越多 → 约束越多 → 可信度越高</p>
+
+<h3>✅ B）信号有没有足够强？（平均 RSSI）</h3>
+<p>RSSI 越强 → 传播误差越小 → 距离估算更可靠</p>
+
+<h3>✅ C）信号是否稳定一致？（标准差）</h3>
+<p>越一致 → 表示环境较稳定 → 位置解更集中</p>
+
+<p>这三者结合能够让你在 Leaflet 前端实现：</p>
+
+<ul>
+  <li>置信度高 → marker 绿色</li>
+  <li>中等 → 黄色</li>
+  <li>低 → 红色</li>
+</ul>
+
+<p>前端 UI 正是按 <code>confidence &gt; 0.7 / 0.4</code> 的阈值来映射颜色的。</p>
+
+<hr/>
+
+
+  </li>
+</ol>
+</body>
+</html>

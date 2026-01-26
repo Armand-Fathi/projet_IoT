@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WiFi嗅探项目 - 函数调用关系图</title>
+    <!-- 锁定Mermaid版本为10.6.1 -->
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10.6.1/dist/mermaid.min.js"></script>
+    <!-- Panzoom拖拽缩放库 -->
+    <script src="https://unpkg.com/@panzoom/panzoom@4.5.1/dist/panzoom.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background: #f5f5f5; }
+        .container { max-width: 1400px; margin: 0 auto; background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 15px rgba(0,0,0,0.1); }
+        h1 { color: #333; border-bottom: 3px solid #4CAF50; padding-bottom: 15px; text-align: center; }
+        h2 { color: #1976d2; margin-top: 30px; border-left: 5px solid #1976d2; padding-left: 15px; }
+        
+        /* 修改mermaid容器样式，支持拖拽缩放，增加高度 */
+        .mermaid-container { 
+            margin: 30px 0; 
+            overflow: hidden; /* 改为hidden而不是auto */
+            border: 2px solid #ddd; 
+            border-radius: 10px; 
+            background: white;
+            width: 100%;
+            height: 1000px; /* 进一步增加高度到1000px */
+            position: relative; /* 添加相对定位 */
+        }
+        
+        /* 添加mermaid-inner作为Panzoom容器 */
+        .mermaid-inner {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            overflow: visible;
+        }
+        
+        .mermaid { 
+            width: auto; /* 自适应 */
+            height: auto; /* 高度自适应 */
+            padding: 20px;
+            background: #f9f9f9;
+        }
+        
+        /* 添加缩放控制按钮的样式 */
+        .zoom-controls {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 100;
+            background: white;
+            padding: 5px;
+            border-radius: 5px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        
+        .zoom-btn {
+            display: block;
+            width: 30px;
+            height: 30px;
+            margin: 5px 0;
+            background: #2196F3;
+            color: white;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 16px;
+            text-align: center;
+            line-height: 30px;
+        }
+        
+        .zoom-btn:hover {
+            background: #1976D2;
+        }
+        
+        .reset-btn {
+            background: #4CAF50;
+        }
+        
+        .reset-btn:hover {
+            background: #388E3C;
+        }
+        
+        .legend { background: linear-gradient(135deg, #e8f4e8, #f0f8ff); padding: 20px; border-radius: 10px; margin: 30px 0; border: 1px solid #ddd; }
+        .legend h3 { color: #2e7d32; margin-top: 0; }
+        .legend-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; }
+        .legend-item { display: flex; align-items: center; padding: 10px; background: white; border-radius: 5px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .color-box { width: 25px; height: 25px; border-radius: 4px; margin-right: 10px; }
+        .module-section { margin: 40px 0; padding: 20px; background: #f9f9f9; border-radius: 10px; border-left: 5px solid #ff9800; }
+        .flow-diagram { background: #fff8e1; padding: 25px; border-radius: 10px; margin: 30px 0; border: 1px solid #ffb74d; }
+        .flow-step { margin: 20px 0; padding: 20px; background: white; border-radius: 8px; border-left: 5px solid #ff9800; box-shadow: 0 3px 10px rgba(0,0,0,0.08); }
+        .function-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; margin: 20px 0; }
+        .function-card { background: white; border-radius: 8px; padding: 20px; box-shadow: 0 3px 10px rgba(0,0,0,0.1); border-top: 4px solid #4CAF50; }
+        .function-card.core { border-top-color: #4CAF50; }
+        .function-card.function { border-top-color: #2196F3; }
+        .function-card.helper { border-top-color: #9C27B0; }
+        .function-name { font-weight: bold; font-size: 18px; color: #333; margin-bottom: 10px; }
+        .function-desc { color: #666; line-height: 1.6; }
+        .call-list { margin-top: 15px; padding-top: 15px; border-top: 1px dashed #ddd; }
+        .call-item { display: inline-block; background: #e3f2fd; padding: 3px 8px; margin: 3px 5px 3px 0; border-radius: 3px; font-size: 13px; }
+        .navigation { position: sticky; top: 0; background: white; padding: 15px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 3px 10px rgba(0,0,0,0.1); z-index: 100; }
+        .nav-links { display: flex; flex-wrap: wrap; gap: 15px; }
+        .nav-link { color: #1976d2; text-decoration: none; padding: 8px 15px; border-radius: 5px; border: 1px solid #1976d2; transition: all 0.3s; }
+        .nav-link:hover { background: #1976d2; color: white; }
+        @media (max-width: 1200px) {
+            .legend-grid { grid-template-columns: repeat(2, 1fr); }
+            .function-grid { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+        }
+        @media (max-width: 768px) {
+            .legend-grid { grid-template-columns: 1fr; }
+        }
+        
+        /* 添加拖拽缩放提示 */
+        .drag-hint {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-size: 12px;
+            z-index: 50;
+        }
+        
+        /* 状态机样式 */
+        .state-machine {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f0f8ff;
+            border-radius: 8px;
+            border-left: 5px solid #FF9800;
+        }
+        .state-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin-top: 10px;
+        }
+        .state-item {
+            background: white;
+            padding: 10px;
+            border-radius: 5px;
+            border: 1px solid #ddd;
+            text-align: center;
+            font-size: 14px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>WiFi嗅探与LoRaWAN地理定位项目 - 软件架构详解</h1>
+        
+        <div class="navigation">
+            <h3>快速导航</h3>
+            <div class="nav-links">
+                <a href="#legend" class="nav-link">图例说明</a>
+                <a href="#diagram" class="nav-link">函数调用图</a>
+                <a href="#state-machine" class="nav-link">状态机</a>
+                <a href="#dataflow" class="nav-link">数据流程</a>
+                <a href="#modules" class="nav-link">模块详解</a>
+                <a href="#functions" class="nav-link">函数列表</a>
+            </div>
+        </div>
+        
+        <div id="legend" class="legend">
+            <h3>📊 图例说明</h3>
+            <div class="legend-grid">
+                <div class="legend-item">
+                    <div class="color-box" style="background: #4CAF50;"></div>
+                    <div>
+                        <strong>核心函数</strong><br>
+                        <small>系统关键入口点</small>
+                    </div>
+                </div>
+                <div class="legend-item">
+                    <div class="color-box" style="background: #2196F3;"></div>
+                    <div>
+                        <strong>功能函数</strong><br>
+                        <small>主要功能模块</small>
+                    </div>
+                </div>
+                <div class="legend-item">
+                    <div class="color-box" style="background: #9C27B0;"></div>
+                    <div>
+                        <strong>辅助函数</strong><br>
+                        <small>工具和辅助功能</small>
+                    </div>
+                </div>
+                <div class="legend-item">
+                    <div class="color-box" style="background: #FF9800;"></div>
+                    <div>
+                        <strong>状态函数</strong><br>
+                        <small>系统状态处理</small>
+                    </div>
+                </div>
+                <div class="legend-item">
+                    <div class="color-box" style="background: #FF5722;"></div>
+                    <div>
+                        <strong>LoRa函数</strong><br>
+                        <small>LoRa通信相关</small>
+                    </div>
+                </div>
+                <div class="legend-item">
+                    <div class="color-box" style="background: #009688;"></div>
+                    <div>
+                        <strong>WiFi函数</strong><br>
+                        <small>WiFi扫描相关</small>
+                    </div>
+                </div>
+                <div class="legend-item">
+                    <div class="color-box" style="background: #795548;"></div>
+                    <div>
+                        <strong>存储函数</strong><br>
+                        <small>数据存储相关</small>
+                    </div>
+                </div>
+                <div class="legend-item">
+                    <div class="color-box" style="background: #607D8B;"></div>
+                    <div>
+                        <strong>实时模式函数</strong><br>
+                        <small>实时测量相关</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div id="diagram" class="mermaid-container">
+            <h2>🔗 函数调用层级图（支持拖拽和缩放）</h2>
+            
+            <!-- 添加缩放控制按钮 -->
+            <div class="zoom-controls">
+                <button class="zoom-btn" id="zoomIn">+</button>
+                <button class="zoom-btn" id="zoomOut">-</button>
+                <button class="zoom-btn reset-btn" id="resetZoom">↺</button>
+            </div>
+            
+            <!-- 添加拖拽缩放提示 -->
+            <div class="drag-hint">提示：拖拽图表可移动，滚轮可缩放</div>
+            
+            <!-- 添加mermaid-inner作为Panzoom容器 -->
+            <div class="mermaid-inner">
+                <div class="mermaid" id="mermaid-diagram">
+flowchart TB
+    %% ========== 阶段一：系统初始化 ==========
+    subgraph 阶段一_系统初始化
+        A1["setup<br>系统初始化"]:::core
+        A2["loop<br>主循环"]:::core
+    end
+    
+    %% ========== 阶段二：核心配置 ==========
+    subgraph 阶段二_核心配置
+        B1["autoInitLoRa<br>自动初始化LoRa"]:::lora
+        B2["printMainMenu<br>显示主菜单"]:::function
+        
+        B1 --> C1["initLoRaModule<br>初始化LoRa模块"]:::lora
+        B1 --> C2["setDeviceParameters<br>设置设备参数"]:::lora
+        B1 --> C3["joinLoRaNetwork<br>加入LoRa网络"]:::lora
+        
+        C1 --> D1["sendATCommand<br>发送AT命令"]:::lora
+        C2 --> D1
+        C3 --> D1
+    end
+    
+    %% ========== 阶段三：主循环处理 ==========
+    subgraph 阶段三_主循环处理
+        A2 --> E1["checkLoRaResponse<br>检查LoRa响应"]:::lora
+        A2 --> E2["handleSerialInput<br>处理用户输入"]:::core
+        A2 --> E3["performRealtimeScan<br>执行实时扫描"]:::realtime
+    end
+    
+    %% ========== 阶段四：用户命令处理 ==========
+    subgraph 阶段四_用户命令处理
+        E2 --> F1["printMainMenu<br>显示主菜单"]:::function
+        E2 --> F2["setLocationAndScan<br>设置位置并扫描"]:::wifi
+        E2 --> F3["listStoredData<br>列出存储数据"]:::storage
+        E2 --> F4["deleteLocationData<br>删除位置数据"]:::storage
+        E2 --> F5["clearAllData<br>清空数据库"]:::storage
+        E2 --> F6["showFilterSettings<br>显示过滤设置"]:::wifi
+        E2 --> F7["showDatabaseInfo<br>显示数据库信息"]:::storage
+        E2 --> F8["sendDataViaLoRa<br>发送数据到LoRa"]:::lora
+        E2 --> F9["joinLoRaNetwork<br>加入LoRa网络"]:::lora
+        E2 --> F10["setDeviceParameters<br>设置设备参数"]:::lora
+        E2 --> F11["checkModuleStatus<br>检查模块状态"]:::lora
+        E2 --> F12["checkLoRaStatus<br>检查LoRa状态"]:::lora
+        E2 --> F13["startRealtimeMode<br>启动实时模式"]:::realtime
+        E2 --> F14["stopRealtimeMode<br>停止实时模式"]:::realtime
+        E2 --> F15["configureRealtimeMode<br>配置实时模式"]:::realtime
+    end
+    
+    %% ========== 阶段五：WiFi扫描模块 ==========
+    subgraph 阶段五_WiFi扫描模块
+        F2 --> G1["performWiFiScan<br>执行WiFi扫描"]:::wifi
+        
+        G1 --> H1["shouldFilterNetwork<br>过滤网络"]:::wifi
+        G1 --> H2["saveNetworkToCSV<br>保存到CSV"]:::storage
+        
+        H2 --> I1["initCSVFile<br>初始化CSV文件"]:::storage
+        H2 --> I2["getTimestamp<br>获取时间戳"]:::helper
+    end
+    
+    %% ========== 阶段六：LoRa数据发送模块 ==========
+    subgraph 阶段六_LoRa数据发送模块
+        F8 --> J1["sendLatestScanTop2APs<br>发送最新扫描"]:::lora
+        F8 --> J2["sendAllLocationsTop2APs<br>发送所有位置"]:::lora
+        
+        J1 --> K1["findMaxScanID<br>查找最大扫描ID"]:::storage
+        J1 --> K2["readAPsFromCSV<br>从CSV读取AP"]:::storage
+        J1 --> K3["buildMinimalAPData<br>构建极简数据"]:::helper
+        J1 --> K4["sendDataViaLoRaRaw<br>发送原始数据"]:::lora
+        
+        J2 --> L1["getAllLocations<br>获取所有位置"]:::storage
+        J2 --> K2
+        J2 --> K3
+        J2 --> K4
+        
+        K3 --> M1["getLocationCode<br>获取位置代码"]:::helper
+        K3 --> M2["getShortTimestamp<br>获取短时间戳"]:::helper
+        
+        K4 --> N1["stringToHex<br>字符串转十六进制"]:::helper
+        K4 --> D1
+    end
+    
+    %% ========== 阶段七：实时模式模块 ==========
+    subgraph 阶段七_实时模式模块
+        F13 --> O1["configureRealtimeMode<br>配置实时模式"]:::realtime
+        
+        E3 --> P1["buildRealtimeAPData<br>构建实时数据"]:::realtime
+        E3 --> P2["sendRealtimeDataViaLoRa<br>发送实时数据"]:::realtime
+        
+        P1 --> Q1["getShortTimestamp2<br>获取短时间戳"]:::helper
+        
+        P2 --> R1["ensureMaxLength<br>确保最大长度"]:::helper
+        P2 --> K4
+    end
+    
+    %% ========== 阶段八：数据库操作模块 ==========
+    subgraph 阶段八_数据库操作模块
+        F3 --> S1["countTotalNetworks<br>统计网络总数"]:::storage
+        
+        F4 --> T1["getAllLocations2<br>获取所有位置"]:::storage
+        
+        F5 --> U1["countTotalNetworks2<br>统计网络总数"]:::storage
+        F5 --> U2["countUniqueLocations<br>统计唯一位置数"]:::storage
+        
+        F7 --> V1["countTotalNetworks3<br>统计网络总数"]:::storage
+        F7 --> V2["countUniqueLocations2<br>统计唯一位置数"]:::storage
+        F7 --> V3["getAllLocations3<br>获取所有位置"]:::storage
+        F7 --> V4["readAPsFromCSV2<br>从CSV读取AP"]:::storage
+    end
+    
+    %% ========== 阶段九：状态显示函数 ==========
+    subgraph 阶段九_状态显示函数
+        B2 --> W1["showDatabaseStats<br>显示数据库统计"]:::function
+        
+        W1 --> X1["countTotalNetworks4<br>统计网络总数"]:::storage
+        W1 --> X2["countUniqueLocations3<br>统计唯一位置数"]:::storage
+        W1 --> X3["getStateString<br>获取状态字符串"]:::helper
+    end
+    
+    %% ========== 阶段十：系统状态机（放在最右侧）==========
+    subgraph "阶段十_系统状态机"
+        STATE_IDLE["STATE_IDLE<br>空闲状态"]:::state
+        STATE_WIFI_SCANNING["STATE_WIFI_SCANNING<br>WiFi扫描中"]:::state
+        STATE_LORA_SENDING["STATE_LORA_SENDING<br>LoRa发送中"]:::state
+        STATE_LORA_JOINING["STATE_LORA_JOINING<br>LoRa连接中"]:::state
+        STATE_LORA_JOIN_RETRY["STATE_LORA_JOIN_RETRY<br>LoRa重试连接中"]:::state
+        STATE_REALTIME_SCANNING["STATE_REALTIME_SCANNING<br>实时测量模式"]:::state
+        TIMEOUT["STATE_TIMEOUT<br>状态超时处理"]:::state
+    end
+    
+    %% ========== 纵向连接链 ==========
+    %% 系统启动链
+    A1 --> B1
+    A1 --> B2
+    
+    %% 主循环调用链
+    A2 --> E1
+    A2 --> E2
+    A2 --> E3
+    
+    %% 状态显示链
+    B2 --> W1
+    
+    %% 状态转换关系（用虚线表示）
+    A1 -.-> STATE_IDLE
+    A2 -.-> STATE_IDLE
+    C3 -.-> STATE_LORA_JOINING
+    E3 -.-> STATE_REALTIME_SCANNING
+    F2 -.-> STATE_WIFI_SCANNING
+    F8 -.-> STATE_LORA_SENDING
+    F9 -.-> STATE_LORA_JOINING
+    F13 -.-> STATE_REALTIME_SCANNING
+    F14 -.-> STATE_IDLE
+    G1 -.-> STATE_WIFI_SCANNING
+    K4 -.-> STATE_LORA_SENDING
+    P2 -.-> STATE_LORA_SENDING
+    X3 -.-> STATE_IDLE
+    X3 -.-> STATE_WIFI_SCANNING
+    X3 -.-> STATE_LORA_SENDING
+    X3 -.-> STATE_LORA_JOINING
+    X3 -.-> STATE_LORA_JOIN_RETRY
+    X3 -.-> STATE_REALTIME_SCANNING
+    
+    %% 超时处理机制
+    A2 -.-> TIMEOUT
+    TIMEOUT -.-> STATE_IDLE
+    
+    %% ========== 类定义 ==========
+    classDef core fill:#4CAF50,stroke:#388E3C,color:white,stroke-width:2px
+    classDef function fill:#2196F3,stroke:#1976D2,color:white
+    classDef helper fill:#9C27B0,stroke:#7B1FA2,color:white
+    classDef state fill:#FF9800,stroke:#F57C00,color:white,stroke-width:2px
+    classDef lora fill:#FF5722,stroke:#D84315,color:white
+    classDef wifi fill:#009688,stroke:#00796B,color:white
+    classDef storage fill:#795548,stroke:#5D4037,color:white
+    classDef realtime fill:#607D8B,stroke:#455A64,color:white
+                </div>
+            </div>
+        </div>
+        
+        <div id="state-machine" class="state-machine">
+            <h2>🔄 系统状态机</h2>
+            <p><strong>系统定义了6种状态，通过<code>currentState</code>变量管理：</strong></p>
+            <div class="state-grid">
+                <div class="state-item" style="border-color: #FF9800; background: #FFF3E0;">STATE_IDLE<br>空闲状态</div>
+                <div class="state-item" style="border-color: #4CAF50; background: #E8F5E9;">STATE_WIFI_SCANNING<br>WiFi扫描中</div>
+                <div class="state-item" style="border-color: #2196F3; background: #E3F2FD;">STATE_LORA_SENDING<br>LoRa发送中</div>
+                <div class="state-item" style="border-color: #9C27B0; background: #F3E5F5;">STATE_LORA_JOINING<br>LoRa连接中</div>
+                <div class="state-item" style="border-color: #795548; background: #EFEBE9;">STATE_LORA_JOIN_RETRY<br>LoRa重试连接中</div>
+                <div class="state-item" style="border-color: #607D8B; background: #ECEFF1;">STATE_REALTIME_SCANNING<br>实时测量模式</div>
+            </div>
+            <p><strong>状态转换规则：</strong></p>
+            <ul>
+                <li>系统启动后进入<strong>STATE_IDLE</strong>状态</li>
+                <li>执行WiFi扫描时进入<strong>STATE_WIFI_SCANNING</strong></li>
+                <li>发送数据时进入<strong>STATE_LORA_SENDING</strong></li>
+                <li>加入LoRa网络时进入<strong>STATE_LORA_JOINING</strong></li>
+                <li>连接失败重试时进入<strong>STATE_LORA_JOIN_RETRY</strong></li>
+                <li>启动实时模式时进入<strong>STATE_REALTIME_SCANNING</strong></li>
+                <li>所有操作都有<strong>120秒超时保护</strong>，超时后自动返回<strong>STATE_IDLE</strong></li>
+            </ul>
+        </div>
+        
+        <div id="dataflow" class="flow-diagram">
+            <h2>🔄 数据流程详解</h2>
+            
+            <div class="flow-step">
+                <h3>阶段一：系统初始化与配置</h3>
+                <div class="call-list">
+                    <span class="call-item">setup()</span>
+                    <span class="call-item">→ autoInitLoRa()</span>
+                    <span class="call-item">→ initLoRaModule()</span>
+                    <span class="call-item">→ setDeviceParameters()</span>
+                    <span class="call-item">→ joinLoRaNetwork()</span>
+                    <span class="call-item">→ sendATCommand()</span>
+                </div>
+                <p><strong>功能描述</strong>：系统上电后自动完成所有硬件初始化和网络连接。初始化LoRa-E5模块，设置LoRaWAN参数（DevEUI、AppEUI、AppKey），自动加入The Things Network。整个过程无需人工干预。</p>
+            </div>
+            
+            <div class="flow-step">
+                <h3>阶段二：WiFi数据采集与存储</h3>
+                <div class="call-list">
+                    <span class="call-item">performWiFiScan()</span>
+                    <span class="call-item">→ WiFi.scanNetworks()</span>
+                    <span class="call-item">→ shouldFilterNetwork()</span>
+                    <span class="call-item">→ saveNetworkToCSV()</span>
+                    <span class="call-item">→ initCSVFile()</span>
+                </div>
+                <p><strong>功能描述</strong>：扫描周围WiFi网络，获取SSID、MAC地址、信号强度(RSSI)和信道信息。自动过滤手机热点、隐藏网络和弱信号网络(<-85dBm)。将有效数据保存到SPIFFS文件系统的CSV文件中，格式为：ScanID,位置,SSID,MAC,RSSI,信道,时间戳。</p>
+            </div>
+            
+            <div class="flow-step">
+                <h3>阶段三：数据处理与LoRaWAN发送</h3>
+                <div class="call-list">
+                    <span class="call-item">sendDataViaLoRa()</span>
+                    <span class="call-item">→ readAPsFromCSV()</span>
+                    <span class="call-item">→ buildMinimalAPData()</span>
+                    <span class="call-item">→ stringToHex()</span>
+                    <span class="call-item">→ sendDataViaLoRaRaw()</span>
+                    <span class="call-item">→ sendATCommand()</span>
+                </div>
+                <p><strong>功能描述</strong>：从本地CSV文件中读取WiFi数据，选择最强的2个AP构建极简格式数据。将ASCII字符串转换为十六进制格式，通过AT+MSGHEX命令发送到LoRa-E5模块。数据格式示例：8416F9AA3C21,-67;7CFF4D128E94,-72|143022</p>
+            </div>
+            
+            <div class="flow-step">
+                <h3>阶段四：实时测量模式（自动循环）</h3>
+                <div class="call-list">
+                    <span class="call-item">performRealtimeScan()</span>
+                    <span class="call-item">→ buildRealtimeAPData()</span>
+                    <span class="call-item">→ sendRealtimeDataViaLoRa()</span>
+                    <span class="call-item">→ ensureMaxLength()</span>
+                    <span class="call-item">→ sendDataViaLoRaRaw()</span>
+                </div>
+                <p><strong>功能描述</strong>：定时（默认10秒）自动扫描WiFi网络，不保存到本地，直接构建数据并发送到云端。数据格式为：RT|MAC1,RSSI1;MAC2,RSSI2|HHMMSS|T。支持动态配置扫描间隔、发送AP数量和定位算法。</p>
+            </div>
+            
+            <div class="flow-step">
+                <h3>阶段五：云端数据处理与定位</h3>
+                <div class="call-list">
+                    <span class="call-item">The Things Network接收</span>
+                    <span class="call-item">→ Node-RED解析1.构建数据库2.给python app发送HTTP POST请求计算位置</span>
+                    <span class="call-item">→ python定位算法计算</span>
+                    <span class="call-item">→ html显示</span>
+                </div>
+                <p><strong>功能描述</strong>：TTN网关接收LoRaWAN数据包，转发到Node-RED服务器。Node-RED解析数据格式，python app调用定位算法（三边测量或加权质心），在地图上显示设备估计位置。</p>
+            </div>
+        </div>
+        
+        <!-- 保留其他所有内容不变 -->
+        <div id="modules" class="module-section">
+            <h2>🧩 系统模块详解</h2>
+            
+            <div class="function-grid">
+                <div class="function-card core">
+                    <div class="function-name">📱 核心控制模块</div>
+                    <div class="function-desc">系统的主入口和状态机控制</div>
+                    <div class="call-list">
+                        <span class="call-item">setup()</span>
+                        <span class="call-item">loop()</span>
+                        <span class="call-item">handleSerialInput()</span>
+                        <span class="call-item">checkLoRaResponse()</span>
+                    </div>
+                </div>
+                
+                <div class="function-card wifi">
+                    <div class="function-name">📡 WiFi扫描模块</div>
+                    <div class="function-desc">WiFi网络探测、过滤和信号采集</div>
+                    <div class="call-list">
+                        <span class="call-item">performWiFiScan()</span>
+                        <span class="call-item">shouldFilterNetwork()</span>
+                        <span class="call-item">setLocationAndScan()</span>
+                    </div>
+                </div>
+                
+                <div class="function-card lora">
+                    <div class="function-name">📶 LoRa通信模块</div>
+                    <div class="function-desc">LoRa-E5模块控制与数据发送</div>
+                    <div class="call-list">
+                        <span class="call-item">sendATCommand()</span>
+                        <span class="call-item">autoInitLoRa()</span>
+                        <span class="call-item">joinLoRaNetwork()</span>
+                        <span class="call-item">sendDataViaLoRaRaw()</span>
+                    </div>
+                </div>
+                
+                <div class="function-card storage">
+                    <div class="function-name">💾 数据存储模块</div>
+                    <div class="function-desc">SPIFFS文件系统操作和数据库管理</div>
+                    <div class="call-list">
+                        <span class="call-item">saveNetworkToCSV()</span>
+                        <span class="call-item">readAPsFromCSV()</span>
+                        <span class="call-item">listStoredData()</span>
+                        <span class="call-item">clearAllData()</span>
+                    </div>
+                </div>
+                
+                <div class="function-card realtime">
+                    <div class="function-name">⚡ 实时模式模块</div>
+                    <div class="function-desc">自动循环扫描和云端数据传输</div>
+                    <div class="call-list">
+                        <span class="call-item">startRealtimeMode()</span>
+                        <span class="call-item">performRealtimeScan()</span>
+                        <span class="call-item">buildRealtimeAPData()</span>
+                        <span class="call-item">configureRealtimeMode()</span>
+                    </div>
+                </div>
+                
+                <div class="function-card function">
+                    <div class="function-name">🖥️ 用户界面模块</div>
+                    <div class="function-desc">命令行交互和状态显示</div>
+                    <div class="call-list">
+                        <span class="call-item">printMainMenu()</span>
+                        <span class="call-item">showDatabaseStats()</span>
+                        <span class="call-item">showDatabaseInfo()</span>
+                        <span class="call-item">showFilterSettings()</span>
+                    </div>
+                </div>
+                
+                <div class="function-card helper">
+                    <div class="function-name">🔧 辅助工具模块</div>
+                    <div class="function-desc">数据格式转换和工具函数</div>
+                    <div class="call-list">
+                        <span class="call-item">stringToHex()</span>
+                        <span class="call-item">getTimestamp()</span>
+                        <span class="call-item">getShortTimestamp()</span>
+                        <span class="call-item">ensureMaxLength()</span>
+                    </div>
+                </div>
+                
+                <div class="function-card state">
+                    <div class="function-name">🔄 状态机模块</div>
+                    <div class="function-desc">系统状态管理和超时处理</div>
+                    <div class="call-list">
+                        <span class="call-item">SystemState枚举</span>
+                        <span class="call-item">getStateString()</span>
+                        <span class="call-item">STATE_TIMEOUT处理</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div id="functions" class="module-section">
+            <h2>📋 核心函数列表</h2>
+            
+            <h3>📱 核心控制函数</h3>
+            <div class="function-grid">
+                <div class="function-card core">
+                    <div class="function-name">setup()</div>
+                    <div class="function-desc">系统初始化入口，初始化所有硬件模块和通信接口，自动启动LoRa连接过程。</div>
+                </div>
+                
+                <div class="function-card core">
+                    <div class="function-name">loop()</div>
+                    <div class="function-desc">系统主循环，处理状态机、用户输入和实时任务调度，120秒超时保护机制。</div>
+                </div>
+                
+                <div class="function-card core">
+                    <div class="function-name">handleSerialInput()</div>
+                    <div class="function-desc">处理用户命令输入，支持13个不同命令，根据输入调用相应功能模块。</div>
+                </div>
+            </div>
+            
+            <h3>📡 WiFi扫描函数</h3>
+            <div class="function-grid">
+                <div class="function-card wifi">
+                    <div class="function-name">performWiFiScan()</div>
+                    <div class="function-desc">执行WiFi网络扫描，获取AP信息，过滤干扰信号，保存有效数据。</div>
+                </div>
+                
+                <div class="function-card wifi">
+                    <div class="function-name">shouldFilterNetwork()</div>
+                    <div class="function-desc">WiFi网络过滤算法，基于14个关键词过滤手机热点和干扰网络。</div>
+                </div>
+            </div>
+            
+            <h3>📶 LoRa通信函数</h3>
+            <div class="function-grid">
+                <div class="function-card lora">
+                    <div class="function-name">sendATCommand()</div>
+                    <div class="function-desc">向LoRa-E5发送AT指令，处理响应和超时，支持不同命令的延迟设置。</div>
+                </div>
+                
+                <div class="function-card lora">
+                    <div class="function-name">autoInitLoRa()</div>
+                    <div class="function-desc">自动初始化LoRa模块，设置工作模式、区域和数据速率。</div>
+                </div>
+            </div>
+            
+            <h3>💾 数据存储函数</h3>
+            <div class="function-grid">
+                <div class="function-card storage">
+                    <div class="function-name">saveNetworkToCSV()</div>
+                    <div class="function-desc">将WiFi扫描结果保存到SPIFFS文件系统的CSV文件中，自动创建文件结构。</div>
+                </div>
+                
+                <div class="function-card storage">
+                    <div class="function-name">readAPsFromCSV()</div>
+                    <div class="function-desc">从CSV文件读取WiFi数据，支持按扫描ID或位置进行筛选。</div>
+                </div>
+            </div>
+            
+            <h3>⚡ 实时模式函数</h3>
+            <div class="function-grid">
+                <div class="function-card realtime">
+                    <div class="function-name">performRealtimeScan()</div>
+                    <div class="function-desc">实时模式主循环，定时扫描WiFi并发送到云端，不保存本地数据。</div>
+                </div>
+                
+                <div class="function-card realtime">
+                    <div class="function-name">buildRealtimeAPData()</div>
+                    <div class="function-desc">构建实时模式数据格式，确保MAC地址格式正确，添加时间戳和算法标识。</div>
+                </div>
+            </div>
+            
+            <h3>🔧 辅助函数</h3>
+            <div class="function-grid">
+                <div class="function-card helper">
+                    <div class="function-name">stringToHex()</div>
+                    <div class="function-desc">将ASCII字符串转换为十六进制格式，用于LoRaWAN数据传输。</div>
+                </div>
+                
+                <div class="function-card helper">
+                    <div class="function-name">ensureMaxLength()</div>
+                    <div class="function-desc">确保数据长度不超过LoRaWAN限制，自动进行数据压缩和简化。</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // 初始化mermaid图表 - 修正后的配置
+        mermaid.initialize({ 
+            startOnLoad: true,
+            theme: 'default',
+            securityLevel: 'loose',
+            flowchart: {
+                useMaxWidth: true,  // 改为true，让Mermaid根据容器宽度自动调整
+                htmlLabels: true
+            }
+        });
+        
+        // 等待DOM加载完成后初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            // 添加平滑滚动效果
+            document.querySelectorAll('.nav-link').forEach(link => {
+                link.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    const targetId = this.getAttribute('href').substring(1);
+                    const targetElement = document.getElementById(targetId);
+                    if (targetElement) {
+                        targetElement.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start'
+                        });
+                    }
+                });
+            });
+            
+            // 等待mermaid渲染完成后初始化panzoom
+            setTimeout(function() {
+                initPanzoom();
+            }, 1500); // 等待1.5秒确保mermaid渲染完成
+        });
+        
+        // 初始化Panzoom拖拽缩放功能 - 修正版
+        function initPanzoom() {
+            // 获取mermaid-inner容器元素，而不是直接获取SVG
+            const container = document.querySelector('.mermaid-inner');
+            
+            if (!container) {
+                console.log('mermaid-inner容器未找到，等待重试...');
+                setTimeout(initPanzoom, 500);
+                return;
+            }
+            
+            // 检查SVG是否已经渲染
+            const svgElement = container.querySelector('svg');
+            if (!svgElement) {
+                console.log('SVG元素未找到，等待重试...');
+                setTimeout(initPanzoom, 500);
+                return;
+            }
+            
+            // 初始化panzoom - 绑定到mermaid-inner容器
+            const panzoom = Panzoom(container, {
+                maxScale: 5,     // 最大缩放倍数
+                minScale: 0.2,   // 最小缩放倍数
+                contain: 'outside', // 缩放时允许超出容器
+                cursor: 'move',  // 拖拽时的鼠标样式
+                disableZoom: false, // 启用缩放
+                disablePan: false,   // 启用拖拽
+                startScale: 0.4,     // 初始缩放比例
+                startX: 0,           // 初始X偏移
+                startY: 0            // 初始Y偏移
+            });
+            
+            // 添加鼠标滚轮缩放支持
+            container.addEventListener('wheel', panzoom.zoomWithWheel);
+            
+            // 添加缩放控制按钮功能
+            document.getElementById('zoomIn').addEventListener('click', function(e) {
+                e.preventDefault();
+                panzoom.zoomIn({ animate: true });
+            });
+            
+            document.getElementById('zoomOut').addEventListener('click', function(e) {
+                e.preventDefault();
+                panzoom.zoomOut({ animate: true });
+            });
+            
+            document.getElementById('resetZoom').addEventListener('click', function(e) {
+                e.preventDefault();
+                panzoom.reset({ animate: true });
+            });
+            
+            // 添加键盘控制（可选）
+            document.addEventListener('keydown', function(e) {
+                // Ctrl + 滚轮缩放
+                if (e.ctrlKey && e.deltaY) {
+                    e.preventDefault();
+                    panzoom.zoomWithWheel(e);
+                }
+            });
+            
+            // 添加触摸屏支持
+            container.addEventListener('touchstart', function(e) {
+                // 防止默认的触摸行为
+                e.preventDefault();
+            }, { passive: false });
+            
+            console.log('Panzoom初始化完成！图表已支持拖拽和缩放。');
+            
+            // 添加操作说明
+            setTimeout(function() {
+                const hint = document.querySelector('.drag-hint');
+                if (hint) {
+                    hint.style.opacity = '0.7';
+                    setTimeout(function() {
+                        hint.style.opacity = '0.3';
+                    }, 5000);
+                }
+            }, 2000);
+        }
+        
+        // 处理窗口大小变化
+        window.addEventListener('resize', function() {
+            console.log('窗口大小已改变');
+        });
+    </script>
+</body>
+</html>
